@@ -174,7 +174,7 @@ const MOVES = ["up", "down", "page_up", "page_down", "first", "last", "section_n
  * @property {Record<string, import("../core/git.js").Changes>} changes  By checkout path.
  * @property {Record<string, import("../flows/load.js").Details | null>} details  By row key; null while being read.
  * @property {boolean | null} preview  Whether the person turned the preview on or off; null for what the width gives.
- * @property {number} width
+ * @property {number} width  The dialog's width in the points the screen is laid out in, whatever the person's zoom.
  * @property {Banner | null} banner
  * @property {import("../core/config.js").ConfigProblem[]} problems  What is wrong in the config files, as the last read found it.
  * @property {RepoFileState | null} repoFile  null when the repo has none.
@@ -235,7 +235,7 @@ const MOVES = ["up", "down", "page_up", "page_down", "first", "last", "section_n
  *   | { kind: "removed" }
  *   | { kind: "remove-failed", error: import("../flows/remove.js").RemoveFailure }
  *   | { kind: "settled", error: import("../flows/create.js").CreateFailure | import("../flows/remove.js").RemoveFailure | null }
- *   | { kind: "resized", width: number }
+ *   | { kind: "resized", width: number, zoom: unknown }
  *   | { kind: "tick", visible: boolean }} Message
  */
 
@@ -314,6 +314,15 @@ export const INITIAL_STATE = {
 /** @param {State} state */
 export function isNarrow(state) {
   return state.width < NARROW_BELOW;
+}
+
+/**
+ * @param {number} pixels  The dialog's width as the window measures it.
+ * @param {unknown} zoom  The person's zoom, as the app's settings give it; 1 when it is not a positive number.
+ * @returns {number}  The width in the points the screen is laid out in.
+ */
+export function dialogWidth(pixels, zoom) {
+  return pixels / (typeof zoom === "number" && Number.isFinite(zoom) && zoom > 0 ? zoom : 1);
 }
 
 /** @param {State} state */
@@ -1763,7 +1772,7 @@ function apply(state, message, live, now) {
     case "home":
       return { state: { ...state, home: message.home }, effects: [] };
     case "resized":
-      return { state: { ...state, width: message.width }, effects: [] };
+      return { state: { ...state, width: dialogWidth(message.width, message.zoom) }, effects: [] };
     case "tick": {
       if (!message.visible) {
         return { state, effects: [] };

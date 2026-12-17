@@ -13,7 +13,7 @@ import { readRemoveChecks, removeSpace } from "./flows/remove.js";
 import { findRepos, repoOfFolder } from "./flows/repos.js";
 import { worktrunkEngine } from "./flows/worktrunk-engine.js";
 import { Host } from "./host.js";
-import { INITIAL_STATE, fieldOf, reduce, viewOf } from "./state/reducer.js";
+import { INITIAL_STATE, dialogWidth, fieldOf, reduce, viewOf } from "./state/reducer.js";
 import { paletteOf } from "./ui/palette.js";
 import { screen } from "./ui/screen.js";
 
@@ -37,6 +37,8 @@ export default class Spacr extends View {
   work = { stopped: false };
   /** The person's own keys for spacr, read once each time the dialog opens. */
   bindings = this.host.bindings().filter((binding) => binding.section === SECTION);
+  /** @type {number | null}  The dialog's width as the window last measured it, in pixels; null before it has. */
+  pixels = null;
   /** @type {() => void} */
   drawn = () => undefined;
   /** Settles once the first frame is built: no program runs before the person sees the dialog. */
@@ -84,6 +86,7 @@ export default class Spacr extends View {
       }
     });
     cx.timer.every(TICK_MS, (tickCx) => {
+      this.measured(tickCx);
       this.dispatch({ kind: "tick", visible: this.host.visible() }, tickCx);
     });
     const live = this.host.live();
@@ -96,6 +99,19 @@ export default class Spacr extends View {
       },
       cx,
     );
+  }
+
+  /**
+   * Keeps the state's width in points. The window measures the dialog in pixels, and a zoom changed while the dialog fills the
+   * window leaves those as they were, so the tick asks again.
+   *
+   * @param {import("gpui-kit").Context} cx
+   */
+  measured(cx) {
+    const zoom = settings()["zoom"];
+    if (this.pixels !== null && dialogWidth(this.pixels, zoom) !== this.state.width) {
+      this.dispatch({ kind: "resized", width: this.pixels, zoom }, cx);
+    }
   }
 
   /**
@@ -410,9 +426,8 @@ export default class Spacr extends View {
         this.dispatch({ kind: "rescan", machine }, cx);
       },
       onResize: (width, cx) => {
-        if (width !== this.state.width) {
-          this.dispatch({ kind: "resized", width }, cx);
-        }
+        this.pixels = width;
+        this.measured(cx);
       },
     });
     this.drawn();

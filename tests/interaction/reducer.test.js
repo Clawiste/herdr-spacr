@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { parseConfig } from "../../mods/spacr/core/config.js";
 import { highlightedChild } from "../../mods/spacr/core/home.js";
-import { INITIAL_STATE, canChange, failureActions, lossOf, reduce, viewOf } from "../../mods/spacr/state/reducer.js";
+import { INITIAL_STATE, canChange, failureActions, isNarrow, lossOf, reduce, viewOf } from "../../mods/spacr/state/reducer.js";
 import { CLEAN, CONFIG, GITHUB, GITHUB_REPO, LIVE, NOW, PULLS, READY, REPO, SAVED, WITH_PULLS, branch } from "../support/samples.js";
 
 /** Home with the preview off, so a test sees only the effects of what it does. */
@@ -1080,7 +1080,15 @@ describe("the machine and the background", () => {
     expect(send(HOME, { kind: "details", key: "new:x", details: { kind: "planned", path: "/w/app/x" } }).state.details).toEqual({
       "new:x": { kind: "planned", path: "/w/app/x" },
     });
-    expect(send(HOME, { kind: "resized", width: 560 }).state.width).toBe(560);
+    expect(send(HOME, { kind: "resized", width: 560, zoom: 1 }).state.width).toBe(560);
+  });
+
+  test("the dialog's width is kept in the screen's points: the window's pixels divided by the zoom", () => {
+    expect(send(HOME, { kind: "resized", width: 1280, zoom: 1.4 }).state.width).toBeCloseTo(914.29);
+    expect(isNarrow(send(HOME, { kind: "resized", width: 1000, zoom: 1.4 }).state)).toBe(true);
+    for (const zoom of [undefined, 0, -1, Number.NaN, Number.POSITIVE_INFINITY, "1.4"]) {
+      expect(send(HOME, { kind: "resized", width: 700, zoom }).state.width).toBe(700);
+    }
   });
 });
 
