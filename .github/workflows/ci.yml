@@ -99,14 +99,11 @@ jobs:
           HC_SESSION: check
           HERDR_APP_NO_UPDATE: "1"
           HERDR_TELEMETRY: "0"
-      # Neither is required until it has been seen green on a hosted runner: each opens a real window.
       - name: Install from an empty home
-        continue-on-error: true
         run: bun run test:install
         env:
           SPACR_E2E_ROOT: ${{ runner.temp }}/i
       - name: End-to-end smoke
-        continue-on-error: true
         run: bun run test:e2e
         env:
           SPACR_E2E_ROOT: ${{ runner.temp }}/e
