@@ -973,7 +973,7 @@ exports[`at the default width Home with pull requests capped offers the rest, sa
       div flex_none pt(4) text_size(11) text_color("#dim")
         "Tab 1"
       h_flex flex_none items_stretch
-        v_flex flex_1 min_w(0) min_h(36) p(6) gap(2) rounded(4) border(1) border_color("#border") text_size(11)
+        v_flex flex_1 min_w(0) p(6) gap(2) rounded(4) border(1) border_color("#border") text_size(11)
           div truncate font_semibold text_color("#foreground")
             "shell"
   h_flex flex_none h(32) gap(10) items_center
@@ -1397,7 +1397,7 @@ exports[`at the default width the preview of a pull request shows its branch, ch
       div flex_none pt(4) text_size(11) text_color("#dim")
         "Tab 1"
       h_flex flex_none items_stretch
-        v_flex flex_1 min_w(0) min_h(36) p(6) gap(2) rounded(4) border(1) border_color("#border") text_size(11)
+        v_flex flex_1 min_w(0) p(6) gap(2) rounded(4) border(1) border_color("#border") text_size(11)
           div truncate font_semibold text_color("#foreground")
             "shell"
   h_flex flex_none h(32) gap(10) items_center
@@ -1620,7 +1620,7 @@ exports[`at the default width the preview of a pull request before its descripti
       div flex_none pt(4) text_size(11) text_color("#dim")
         "Tab 1"
       h_flex flex_none items_stretch
-        v_flex flex_1 min_w(0) min_h(36) p(6) gap(2) rounded(4) border(1) border_color("#border") text_size(11)
+        v_flex flex_1 min_w(0) p(6) gap(2) rounded(4) border(1) border_color("#border") text_size(11)
           div truncate font_semibold text_color("#foreground")
             "shell"
   h_flex flex_none h(32) gap(10) items_center
@@ -3482,7 +3482,7 @@ exports[`at the default width the preview of a remote branch says where it is an
       div flex_none pt(4) text_size(11) text_color("#dim")
         "Tab 1"
       h_flex flex_none items_stretch
-        v_flex flex_1 min_w(0) min_h(36) p(6) gap(2) rounded(4) border(1) border_color("#border") text_size(11)
+        v_flex flex_1 min_w(0) p(6) gap(2) rounded(4) border(1) border_color("#border") text_size(11)
           div truncate font_semibold text_color("#foreground")
             "shell"
   h_flex flex_none h(32) gap(10) items_center
@@ -3562,7 +3562,7 @@ exports[`at the default width the preview of a new branch shows its base and the
       div flex_none pt(4) text_size(11) text_color("#dim")
         "Tab 1"
       h_flex flex_none items_stretch
-        v_flex flex_1 min_w(0) min_h(36) p(6) gap(2) rounded(4) border(1) border_color("#border") text_size(11)
+        v_flex flex_1 min_w(0) p(6) gap(2) rounded(4) border(1) border_color("#border") text_size(11)
           div truncate font_semibold text_color("#foreground")
             "shell"
   h_flex flex_none h(32) gap(10) items_center
@@ -4611,19 +4611,19 @@ exports[`at the default width the layout chooser lists each layout with where it
       h_flex flex_none items_stretch
         h_flex flex_1 min_w(0) gap(4)
           v_flex flex_1 min_w(0) gap(4)
-            v_flex flex_1 min_w(0) min_h(36) p(6) gap(2) rounded(4) border(1) border_color("#border") text_size(11)
+            v_flex flex_1 min_w(0) p(6) gap(2) rounded(4) border(1) border_color("#border") text_size(11)
               div truncate font_semibold text_color("#foreground")
                 "code"
               div text_color("#muted")
                 "nvim ."
-            v_flex flex_1 min_w(0) min_h(36) p(6) gap(2) rounded(4) border(1) border_color("#border") text_size(11)
+            v_flex flex_1 min_w(0) p(6) gap(2) rounded(4) border(1) border_color("#border") text_size(11)
               div truncate font_semibold text_color("#foreground")
                 "tests"
               div text_color("#dim")
                 "in web"
               div text_color("#muted")
                 "cd '{{ worktree }}/web' && bun test --watch"
-          v_flex flex_1 min_w(0) min_h(36) p(6) gap(2) rounded(4) border(1) border_color("#border") text_size(11)
+          v_flex flex_1 min_w(0) p(6) gap(2) rounded(4) border(1) border_color("#border") text_size(11)
             div truncate font_semibold text_color("#foreground")
               "agent"
             div text_color("#muted")
@@ -4631,7 +4631,7 @@ exports[`at the default width the layout chooser lists each layout with where it
       div flex_none pt(4) text_size(11) text_color("#dim")
         "Tab 2  logs"
       h_flex flex_none items_stretch
-        v_flex flex_1 min_w(0) min_h(36) p(6) gap(2) rounded(4) border(1) border_color("#border") text_size(11)
+        v_flex flex_1 min_w(0) p(6) gap(2) rounded(4) border(1) border_color("#border") text_size(11)
           div truncate font_semibold text_color("#foreground")
             "claude"
           div text_color("#muted")
@@ -4849,19 +4849,19 @@ exports[`at the default width the preview of a branch and of a pull request name
       h_flex flex_none items_stretch
         h_flex flex_1 min_w(0) gap(4)
           v_flex flex_1 min_w(0) gap(4)
-            v_flex flex_1 min_w(0) min_h(36) p(6) gap(2) rounded(4) border(1) border_color("#border") text_size(11)
+            v_flex flex_1 min_w(0) p(6) gap(2) rounded(4) border(1) border_color("#border") text_size(11)
               div truncate font_semibold text_color("#foreground")
                 "code"
               div text_color("#muted")
                 "nvim ."
-            v_flex flex_1 min_w(0) min_h(36) p(6) gap(2) rounded(4) border(1) border_color("#border") text_size(11)
+            v_flex flex_1 min_w(0) p(6) gap(2) rounded(4) border(1) border_color("#border") text_size(11)
               div truncate font_semibold text_color("#foreground")
                 "tests"
               div text_color("#dim")
                 "in web"
               div text_color("#muted")
                 "cd '{{ worktree }}/web' && bun test --watch"
-          v_flex flex_1 min_w(0) min_h(36) p(6) gap(2) rounded(4) border(1) border_color("#border") text_size(11)
+          v_flex flex_1 min_w(0) p(6) gap(2) rounded(4) border(1) border_color("#border") text_size(11)
             div truncate font_semibold text_color("#foreground")
               "agent"
             div text_color("#muted")
@@ -4869,7 +4869,7 @@ exports[`at the default width the preview of a branch and of a pull request name
       div flex_none pt(4) text_size(11) text_color("#dim")
         "Tab 2  logs"
       h_flex flex_none items_stretch
-        v_flex flex_1 min_w(0) min_h(36) p(6) gap(2) rounded(4) border(1) border_color("#border") text_size(11)
+        v_flex flex_1 min_w(0) p(6) gap(2) rounded(4) border(1) border_color("#border") text_size(11)
           div truncate font_semibold text_color("#foreground")
             "claude"
           div text_color("#muted")
@@ -5096,19 +5096,19 @@ exports[`at the default width the preview of a branch and of a pull request name
       h_flex flex_none items_stretch
         h_flex flex_1 min_w(0) gap(4)
           v_flex flex_1 min_w(0) gap(4)
-            v_flex flex_1 min_w(0) min_h(36) p(6) gap(2) rounded(4) border(1) border_color("#border") text_size(11)
+            v_flex flex_1 min_w(0) p(6) gap(2) rounded(4) border(1) border_color("#border") text_size(11)
               div truncate font_semibold text_color("#foreground")
                 "code"
               div text_color("#muted")
                 "nvim ."
-            v_flex flex_1 min_w(0) min_h(36) p(6) gap(2) rounded(4) border(1) border_color("#border") text_size(11)
+            v_flex flex_1 min_w(0) p(6) gap(2) rounded(4) border(1) border_color("#border") text_size(11)
               div truncate font_semibold text_color("#foreground")
                 "tests"
               div text_color("#dim")
                 "in web"
               div text_color("#muted")
                 "cd '{{ worktree }}/web' && bun test --watch"
-          v_flex flex_1 min_w(0) min_h(36) p(6) gap(2) rounded(4) border(1) border_color("#border") text_size(11)
+          v_flex flex_1 min_w(0) p(6) gap(2) rounded(4) border(1) border_color("#border") text_size(11)
             div truncate font_semibold text_color("#foreground")
               "agent"
             div text_color("#muted")
@@ -5116,7 +5116,7 @@ exports[`at the default width the preview of a branch and of a pull request name
       div flex_none pt(4) text_size(11) text_color("#dim")
         "Tab 2  logs"
       h_flex flex_none items_stretch
-        v_flex flex_1 min_w(0) min_h(36) p(6) gap(2) rounded(4) border(1) border_color("#border") text_size(11)
+        v_flex flex_1 min_w(0) p(6) gap(2) rounded(4) border(1) border_color("#border") text_size(11)
           div truncate font_semibold text_color("#foreground")
             "claude"
           div text_color("#muted")
@@ -11099,7 +11099,7 @@ exports[`at the default width the hovered row and the highlighted one show their
       div flex_none pt(4) text_size(11) text_color("#dim")
         "Tab 1"
       h_flex flex_none items_stretch
-        v_flex flex_1 min_w(0) min_h(36) p(6) gap(2) rounded(4) border(1) border_color("#border") text_size(11)
+        v_flex flex_1 min_w(0) p(6) gap(2) rounded(4) border(1) border_color("#border") text_size(11)
           div truncate font_semibold text_color("#foreground")
             "shell"
   h_flex flex_none h(32) gap(10) items_center
@@ -13303,7 +13303,7 @@ exports[`at the narrow width the preview of a pull request shows its branch, che
     div flex_none pt(4) text_size(11) text_color("#dim")
       "Tab 1"
     h_flex flex_none items_stretch
-      v_flex flex_1 min_w(0) min_h(36) p(6) gap(2) rounded(4) border(1) border_color("#border") text_size(11)
+      v_flex flex_1 min_w(0) p(6) gap(2) rounded(4) border(1) border_color("#border") text_size(11)
         div truncate font_semibold text_color("#foreground")
           "shell"
   h_flex flex_none h(32) gap(10) items_center
@@ -13357,7 +13357,7 @@ exports[`at the narrow width the preview of a pull request before its descriptio
     div flex_none pt(4) text_size(11) text_color("#dim")
       "Tab 1"
     h_flex flex_none items_stretch
-      v_flex flex_1 min_w(0) min_h(36) p(6) gap(2) rounded(4) border(1) border_color("#border") text_size(11)
+      v_flex flex_1 min_w(0) p(6) gap(2) rounded(4) border(1) border_color("#border") text_size(11)
         div truncate font_semibold text_color("#foreground")
           "shell"
   h_flex flex_none h(32) gap(10) items_center
@@ -14640,7 +14640,7 @@ exports[`at the narrow width the preview of a remote branch says where it is and
     div flex_none pt(4) text_size(11) text_color("#dim")
       "Tab 1"
     h_flex flex_none items_stretch
-      v_flex flex_1 min_w(0) min_h(36) p(6) gap(2) rounded(4) border(1) border_color("#border") text_size(11)
+      v_flex flex_1 min_w(0) p(6) gap(2) rounded(4) border(1) border_color("#border") text_size(11)
         div truncate font_semibold text_color("#foreground")
           "shell"
   h_flex flex_none h(32) gap(10) items_center
@@ -14682,7 +14682,7 @@ exports[`at the narrow width the preview of a new branch shows its base and the 
     div flex_none pt(4) text_size(11) text_color("#dim")
       "Tab 1"
     h_flex flex_none items_stretch
-      v_flex flex_1 min_w(0) min_h(36) p(6) gap(2) rounded(4) border(1) border_color("#border") text_size(11)
+      v_flex flex_1 min_w(0) p(6) gap(2) rounded(4) border(1) border_color("#border") text_size(11)
         div truncate font_semibold text_color("#foreground")
           "shell"
   h_flex flex_none h(32) gap(10) items_center
@@ -15633,19 +15633,19 @@ exports[`at the narrow width the layout chooser lists each layout with where it 
     h_flex flex_none items_stretch
       h_flex flex_1 min_w(0) gap(4)
         v_flex flex_1 min_w(0) gap(4)
-          v_flex flex_1 min_w(0) min_h(36) p(6) gap(2) rounded(4) border(1) border_color("#border") text_size(11)
+          v_flex flex_1 min_w(0) p(6) gap(2) rounded(4) border(1) border_color("#border") text_size(11)
             div truncate font_semibold text_color("#foreground")
               "code"
             div text_color("#muted")
               "nvim ."
-          v_flex flex_1 min_w(0) min_h(36) p(6) gap(2) rounded(4) border(1) border_color("#border") text_size(11)
+          v_flex flex_1 min_w(0) p(6) gap(2) rounded(4) border(1) border_color("#border") text_size(11)
             div truncate font_semibold text_color("#foreground")
               "tests"
             div text_color("#dim")
               "in web"
             div text_color("#muted")
               "cd '{{ worktree }}/web' && bun test --watch"
-        v_flex flex_1 min_w(0) min_h(36) p(6) gap(2) rounded(4) border(1) border_color("#border") text_size(11)
+        v_flex flex_1 min_w(0) p(6) gap(2) rounded(4) border(1) border_color("#border") text_size(11)
           div truncate font_semibold text_color("#foreground")
             "agent"
           div text_color("#muted")
@@ -15653,7 +15653,7 @@ exports[`at the narrow width the layout chooser lists each layout with where it 
     div flex_none pt(4) text_size(11) text_color("#dim")
       "Tab 2  logs"
     h_flex flex_none items_stretch
-      v_flex flex_1 min_w(0) min_h(36) p(6) gap(2) rounded(4) border(1) border_color("#border") text_size(11)
+      v_flex flex_1 min_w(0) p(6) gap(2) rounded(4) border(1) border_color("#border") text_size(11)
         div truncate font_semibold text_color("#foreground")
           "claude"
         div text_color("#muted")
@@ -15702,19 +15702,19 @@ exports[`at the narrow width the preview of a branch and of a pull request names
     h_flex flex_none items_stretch
       h_flex flex_1 min_w(0) gap(4)
         v_flex flex_1 min_w(0) gap(4)
-          v_flex flex_1 min_w(0) min_h(36) p(6) gap(2) rounded(4) border(1) border_color("#border") text_size(11)
+          v_flex flex_1 min_w(0) p(6) gap(2) rounded(4) border(1) border_color("#border") text_size(11)
             div truncate font_semibold text_color("#foreground")
               "code"
             div text_color("#muted")
               "nvim ."
-          v_flex flex_1 min_w(0) min_h(36) p(6) gap(2) rounded(4) border(1) border_color("#border") text_size(11)
+          v_flex flex_1 min_w(0) p(6) gap(2) rounded(4) border(1) border_color("#border") text_size(11)
             div truncate font_semibold text_color("#foreground")
               "tests"
             div text_color("#dim")
               "in web"
             div text_color("#muted")
               "cd '{{ worktree }}/web' && bun test --watch"
-        v_flex flex_1 min_w(0) min_h(36) p(6) gap(2) rounded(4) border(1) border_color("#border") text_size(11)
+        v_flex flex_1 min_w(0) p(6) gap(2) rounded(4) border(1) border_color("#border") text_size(11)
           div truncate font_semibold text_color("#foreground")
             "agent"
           div text_color("#muted")
@@ -15722,7 +15722,7 @@ exports[`at the narrow width the preview of a branch and of a pull request names
     div flex_none pt(4) text_size(11) text_color("#dim")
       "Tab 2  logs"
     h_flex flex_none items_stretch
-      v_flex flex_1 min_w(0) min_h(36) p(6) gap(2) rounded(4) border(1) border_color("#border") text_size(11)
+      v_flex flex_1 min_w(0) p(6) gap(2) rounded(4) border(1) border_color("#border") text_size(11)
         div truncate font_semibold text_color("#foreground")
           "claude"
         div text_color("#muted")
@@ -15780,19 +15780,19 @@ exports[`at the narrow width the preview of a branch and of a pull request names
     h_flex flex_none items_stretch
       h_flex flex_1 min_w(0) gap(4)
         v_flex flex_1 min_w(0) gap(4)
-          v_flex flex_1 min_w(0) min_h(36) p(6) gap(2) rounded(4) border(1) border_color("#border") text_size(11)
+          v_flex flex_1 min_w(0) p(6) gap(2) rounded(4) border(1) border_color("#border") text_size(11)
             div truncate font_semibold text_color("#foreground")
               "code"
             div text_color("#muted")
               "nvim ."
-          v_flex flex_1 min_w(0) min_h(36) p(6) gap(2) rounded(4) border(1) border_color("#border") text_size(11)
+          v_flex flex_1 min_w(0) p(6) gap(2) rounded(4) border(1) border_color("#border") text_size(11)
             div truncate font_semibold text_color("#foreground")
               "tests"
             div text_color("#dim")
               "in web"
             div text_color("#muted")
               "cd '{{ worktree }}/web' && bun test --watch"
-        v_flex flex_1 min_w(0) min_h(36) p(6) gap(2) rounded(4) border(1) border_color("#border") text_size(11)
+        v_flex flex_1 min_w(0) p(6) gap(2) rounded(4) border(1) border_color("#border") text_size(11)
           div truncate font_semibold text_color("#foreground")
             "agent"
           div text_color("#muted")
@@ -15800,7 +15800,7 @@ exports[`at the narrow width the preview of a branch and of a pull request names
     div flex_none pt(4) text_size(11) text_color("#dim")
       "Tab 2  logs"
     h_flex flex_none items_stretch
-      v_flex flex_1 min_w(0) min_h(36) p(6) gap(2) rounded(4) border(1) border_color("#border") text_size(11)
+      v_flex flex_1 min_w(0) p(6) gap(2) rounded(4) border(1) border_color("#border") text_size(11)
         div truncate font_semibold text_color("#foreground")
           "claude"
         div text_color("#muted")

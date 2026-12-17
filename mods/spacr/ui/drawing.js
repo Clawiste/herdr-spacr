@@ -54,7 +54,6 @@ function paneBox(pane, palette) {
   return v_flex()
     .flex_1()
     .min_w(0)
-    .min_h(36)
     .p(6)
     .gap(2)
     .rounded(4)
