@@ -119,8 +119,16 @@ export function listed(sample, base) {
  * @param {{ owner: string, name: string }} answers.base  The repo the pull requests are for.
  * @param {Sample[]} answers.samples  Newest first.
  * @param {string} [answers.defaultBranch]  The base repo's default branch.
+ * @param {string[]} [answers.accounts]  gh's accounts, as "login state active tokenSource"; else lee alone, when signed in.
+ * @param {Record<string, string>} [answers.permissions]  What each account may do in the base repo; one not named cannot see it.
+ * @param {Record<string, number[]>} [answers.mine]  The pull requests each account opened, in place of the samples' "mine".
+ * @param {string[]} [answers.tokenless]  Accounts whose token gh cannot give.
+ * @param {boolean} [answers.old]  gh is older than 2.81, so `gh auth status` has no `--json`.
  */
-export function writeGhAnswers(folder, { signedIn, base, samples, defaultBranch = "main" }) {
+export function writeGhAnswers(
+  folder,
+  { signedIn, base, samples, defaultBranch = "main", accounts, permissions = {}, mine = {}, tokenless = [], old = false },
+) {
   mkdirSync(folder, { recursive: true });
   /** @param {string} name @param {unknown} value */
   const write = (name, value) => {
@@ -128,6 +136,24 @@ export function writeGhAnswers(folder, { signedIn, base, samples, defaultBranch 
   };
   if (signedIn) {
     writeFileSync(`${folder}/signed-in`, "");
+  }
+  if (accounts !== undefined) {
+    writeFileSync(`${folder}/accounts`, accounts.map((line) => `${line}\n`).join(""));
+  }
+  if (old) {
+    writeFileSync(`${folder}/old`, "");
+  }
+  for (const [login, permission] of Object.entries(permissions)) {
+    writeFileSync(`${folder}/permission-${login}`, `${permission}\n`);
+  }
+  for (const login of tokenless) {
+    writeFileSync(`${folder}/tokenless-${login}`, "");
+  }
+  for (const [login, numbers] of Object.entries(mine)) {
+    write(
+      `list-mine-${login}.json`,
+      samples.filter((sample) => numbers.includes(sample.number)).map((sample) => listed(sample, base)),
+    );
   }
   for (const scope of /** @type {const} */ (["mine", "review"])) {
     write(

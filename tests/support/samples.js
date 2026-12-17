@@ -109,6 +109,7 @@ export function pull(number, title, head, facts = {}) {
 export const PULLS = {
   status: "on",
   via: null,
+  account: null,
   lists: {
     mine: { numbers: [398, 412], full: false },
     review: { numbers: [401, 409], full: false },

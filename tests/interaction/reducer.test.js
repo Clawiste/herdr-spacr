@@ -143,7 +143,7 @@ describe("opening", () => {
     /** @type {import("../../mods/spacr/state/reducer.js").Answer} */
     const message = { kind: "read", repo: GITHUB_REPO, folder: "/code/app", config: CONFIG, problems: [], repoFile: null };
     const read = send(opened.state, message);
-    expect(read.effects).toContainEqual({ kind: "pulls", github: GITHUB, machine: null, limit: 100 });
+    expect(read.effects).toContainEqual({ kind: "pulls", github: GITHUB, machine: null, limit: 100, remembered: null });
     expect(read.state).toMatchObject({ pullsReading: true, pulls: old });
     const fresh = send(
       send(INITIAL_STATE, { kind: "opened", saved: { ...saved, pulls: { ...PULLS, readAt: NOW - 119_000 } }, known: [] }).state,
@@ -185,7 +185,7 @@ describe("opening", () => {
       { kind: "read", repo: REPO, folder: "/code/app", config: CONFIG, problems: [], repoFile: null },
     );
     expect(stale.state.fetching).toBe(true);
-    expect(stale.effects.at(-1)).toEqual({ kind: "fetch", repo: REPO });
+    expect(stale.effects.at(-1)).toEqual({ kind: "fetch", repo: REPO, account: null });
     const never = { ...CONFIG, fetchIntervalMinutes: 0 };
     const off = send(
       { ...saved, fetchedAt: null },
@@ -1026,7 +1026,7 @@ describe("the machine and the background", () => {
 
   test("refresh fetches and then reads; a fetch that fails is a banner whose details open on request", () => {
     const refreshing = after(HOME, "refresh");
-    expect(refreshing).toMatchObject({ state: { fetching: true }, effects: [{ kind: "fetch", repo: REPO }] });
+    expect(refreshing).toMatchObject({ state: { fetching: true }, effects: [{ kind: "fetch", repo: REPO, account: null }] });
     expect(after(refreshing.state, "refresh").effects).toEqual([]);
     const fetched = send(refreshing.state, { kind: "fetched" });
     expect(fetched.state).toMatchObject({ fetching: false, fetchedAt: NOW, reading: NOW });
@@ -1058,7 +1058,7 @@ describe("the machine and the background", () => {
     const due = { ...HOME, fetchedAt: NOW - 300_000 };
     expect(send(due, { kind: "tick", visible: true })).toMatchObject({
       state: { fetching: true },
-      effects: [{ kind: "fetch", repo: REPO }],
+      effects: [{ kind: "fetch", repo: REPO, account: null }],
     });
     expect(send(due, { kind: "tick", visible: false }).effects).toEqual([]);
     expect(send({ ...due, fetchedAt: NOW - 299_000 }, { kind: "tick", visible: true }).effects).toEqual([]);
@@ -1138,7 +1138,7 @@ describe("sheets over the list", () => {
 describe("pull requests", () => {
   const ON_GITHUB = { ...WITH_PULLS, preview: false };
   /** @type {import("../../mods/spacr/core/github.js").PullsRead} */
-  const READ = { status: "on", via: null, lists: PULLS.lists, pulls: PULLS.pulls };
+  const READ = { status: "on", via: null, account: null, lists: PULLS.lists, pulls: PULLS.pulls };
 
   /**
    * @param {import("../../mods/spacr/state/reducer.js").State} state
@@ -1287,7 +1287,7 @@ describe("pull requests", () => {
         kind: "create",
         request: {
           repo: GITHUB_REPO,
-          source: { kind: "pull", number: 401, github: GITHUB, via: null },
+          source: { kind: "pull", number: 401, github: GITHUB, via: null, account: null },
           pull: PULLS.pulls.find((pull) => pull.number === 401) ?? null,
           layout: null,
           repoFile: true,
@@ -1341,7 +1341,7 @@ describe("pull requests", () => {
       { kind: "reveal", child: highlightedChild(viewOf(again.state, LIVE)) },
     ]);
     const read = send(again.state, { kind: "read", repo: GITHUB_REPO, folder: "/code/app", config: CONFIG, problems: [], repoFile: null });
-    expect(read.effects.at(-1)).toEqual({ kind: "pulls", github: GITHUB, machine: null, limit: 100 });
+    expect(read.effects.at(-1)).toEqual({ kind: "pulls", github: GITHUB, machine: null, limit: 100, remembered: null });
   });
 
   test("a repo with no remote on GitHub has them off at once, with no gh run", () => {
@@ -1364,7 +1364,7 @@ describe("pull requests", () => {
     expect(failed.state).toMatchObject({ pullsReading: false, banner: { kind: "background", step: "pulls", failure } });
     expect(reduce(failed.state, { kind: "tick", visible: true }, LIVE, NOW + 60_000).effects).toEqual([]);
     expect(reduce(failed.state, { kind: "tick", visible: true }, LIVE, NOW + 120_000).effects).toEqual([
-      { kind: "pulls", github: GITHUB, machine: null, limit: 100 },
+      { kind: "pulls", github: GITHUB, machine: null, limit: 100, remembered: null },
     ]);
     expect(send({ ...failed.state, pullsReading: true }, { kind: "pulls", pulls: READ }).state.banner).toBeNull();
     const never = send({ ...ON_GITHUB, pulls: null, pullsAt: NOW, pullsReading: true }, { kind: "pulls-failed", failure });
@@ -1409,9 +1409,83 @@ describe("pull requests", () => {
       pullsAnswered: false,
       details: {},
     });
-    expect(refreshed.effects).toEqual([{ kind: "fetch", repo: GITHUB_REPO }]);
+    expect(refreshed.effects).toEqual([{ kind: "fetch", repo: GITHUB_REPO, account: null }]);
     const fetched = send(refreshed.state, { kind: "fetched" });
     expect(fetched.effects.at(-1)).toEqual({ kind: "read", folder: "/code/app", machine: null });
+  });
+
+  test("the account the pull requests were read as is read as again, until the person refreshes, even mid-read, or gh fails as it", () => {
+    const asKim = { ...ON_GITHUB, pulls: { ...PULLS, account: "kim" }, pullsAt: null };
+    const tick = /** @type {const} */ ({ kind: "tick", visible: true });
+    /**
+     * @param {{ via: string | null, account: string } | null} remembered
+     * @returns {import("../../mods/spacr/state/reducer.js").Effect}
+     */
+    const pullsAs = (remembered) => ({
+      kind: "pulls",
+      github: GITHUB,
+      machine: null,
+      limit: 100,
+      remembered,
+    });
+    expect(reduce(asKim, tick, LIVE, NOW).effects).toContainEqual(pullsAs({ via: null, account: "kim" }));
+    const refreshed = after({ ...asKim, pullsAt: NOW }, "refresh");
+    expect(refreshed.state.accountDropped).toBe(true);
+    expect(refreshed.effects).toEqual([{ kind: "fetch", repo: GITHUB_REPO, account: "kim" }]);
+    expect(reduce(refreshed.state, tick, LIVE, NOW).effects).toContainEqual(pullsAs(null));
+    /** @type {import("../../mods/spacr/flows/host.js").Failure} */
+    const failure = {
+      kind: "program",
+      invocation: { program: "gh", args: ["pr", "list"], machine: null, account: "kim" },
+      outcome: { kind: "exited", code: 1, stdout: "", stderr: "HTTP 401: Bad credentials" },
+    };
+    const failed = send({ ...asKim, pullsReading: true }, { kind: "pulls-failed", failure });
+    expect(failed.state.accountDropped).toBe(true);
+    const reread = reduce({ ...failed.state, pullsAt: null }, tick, LIVE, NOW);
+    expect(reread.effects).toContainEqual(pullsAs(null));
+    expect(reread.state.accountDropped).toBe(false);
+
+    const reading = { ...asKim, pullsAt: NOW, pullsReading: true };
+    const midRead = after(reading, "refresh");
+    expect(midRead.effects).toEqual([{ kind: "fetch", repo: GITHUB_REPO, account: "kim" }]);
+    const late = send(midRead.state, { kind: "pulls", pulls: { ...READ, account: "kim" } });
+    expect(late.state).toMatchObject({ accountDropped: true, pullsAt: null, pulls: { account: "kim" } });
+    const fetched = send(late.state, { kind: "fetched" });
+    const read = send(fetched.state, {
+      kind: "read",
+      repo: GITHUB_REPO,
+      folder: "/code/app",
+      config: CONFIG,
+      problems: [],
+      repoFile: null,
+    });
+    expect(read.effects).toContainEqual(pullsAs(null));
+    const asItWould = { ...failure, invocation: { program: "gh", args: ["pr", "list"], machine: null } };
+    expect(send({ ...asKim, pullsReading: true }, { kind: "pulls-failed", failure: asItWould }).state.accountDropped).toBe(false);
+  });
+
+  test("a background fetch that failed is tried once more when the pull requests bring an account it did not sign in as", () => {
+    /** @type {import("../../mods/spacr/flows/host.js").Failure} */
+    const failure = {
+      kind: "program",
+      invocation: { program: "git", args: ["fetch", "--all", "--prune"], machine: null },
+      outcome: { kind: "exited", code: 128, stdout: "", stderr: "fatal: Authentication failed\n" },
+    };
+    const failed = send({ ...ON_GITHUB, fetching: true, pullsReading: true }, { kind: "fetch-failed", failure });
+    expect(failed.state).toMatchObject({ fetching: false, fetchedAs: null, banner: { kind: "background", step: "fetch" } });
+    expect(send(failed.state, { kind: "pulls", pulls: READ }).effects.some((effect) => effect.kind === "fetch")).toBe(false);
+    const answered = send(failed.state, { kind: "pulls", pulls: { ...READ, account: "kim" } });
+    expect(answered.state).toMatchObject({ fetching: true, fetchedAs: "kim" });
+    expect(answered.effects.at(-1)).toEqual({ kind: "fetch", repo: GITHUB_REPO, account: "kim" });
+    const asKim = { ...failure, invocation: { ...failure.invocation, account: "kim" } };
+    const again = send(answered.state, { kind: "fetch-failed", failure: asKim });
+    expect(again.state).toMatchObject({ fetching: false, accountDropped: false, banner: { kind: "background", step: "fetch" } });
+    expect(again.effects.some((effect) => effect.kind === "fetch")).toBe(false);
+    expect(send(again.state, { kind: "pulls", pulls: { ...READ, account: "kim" } }).effects.some((effect) => effect.kind === "fetch")).toBe(
+      false,
+    );
+    const elsewhere = { ...READ, via: "nas", account: "kim" };
+    expect(send(failed.state, { kind: "pulls", pulls: elsewhere }).effects.some((effect) => effect.kind === "fetch")).toBe(false);
   });
 });
 

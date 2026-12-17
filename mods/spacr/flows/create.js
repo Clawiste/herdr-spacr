@@ -1,4 +1,5 @@
 import { WORKTREES_ARGS, parseWorktrees } from "../core/git.js";
+import { signInAs } from "../core/github.js";
 import { panesOf, planLayout, spaceValues } from "../core/layout-plan.js";
 import { spaceShowing } from "../core/live.js";
 import { fail, ok } from "../core/result.js";
@@ -303,10 +304,17 @@ async function makeSpace(host, engine, plan, onStep, stopped) {
   const withMade = (result) => (result.ok ? result : fail({ ...result.error, made }));
 
   if (source.kind === "remote") {
-    const { remote } = source;
+    const { remote, account } = source;
     const prepared = await run("prepare", async () => {
       const tracking = `refs/remotes/${remote}/${source.branch}`;
-      const fetched = await git(host, repo, repo.main, ["fetch", remote, `+refs/heads/${source.branch}:${tracking}`], FETCH_TIMEOUT_MS);
+      const fetched = await git(
+        host,
+        repo,
+        repo.main,
+        ["fetch", remote, `+refs/heads/${source.branch}:${tracking}`],
+        FETCH_TIMEOUT_MS,
+        repo.github === null ? null : signInAs(account, repo.github.remotes, remote),
+      );
       if (!fetched.ok) {
         return fetched;
       }

@@ -1,6 +1,6 @@
 import { branchNameProblem } from "./branch-name.js";
 import { fuzzyMatch } from "./fuzzy.js";
-import { isPullBranch, pullTracking } from "./github.js";
+import { fetchAccount, isPullBranch, pullTracking } from "./github.js";
 import { spaceShowing } from "./live.js";
 
 /**
@@ -10,10 +10,11 @@ import { spaceShowing } from "./live.js";
  *
  * @typedef {{ kind: "checkout", path: string, branch: string | null }
  *   | { kind: "branch", branch: string }
- *   | { kind: "remote", remote: string, branch: string }
+ *   | { kind: "remote", remote: string, branch: string, account: string | null }
  *   | { kind: "new", branch: string, base: string }
- *   | { kind: "pull", number: number, github: import("./github.js").GitHubRepo, via: string | null }} Source
- *   `via`: the machine gh runs on.
+ *   | { kind: "pull", number: number, github: import("./github.js").GitHubRepo, via: string | null, account: string | null }} Source
+ *   `via`: the machine gh runs on. `account`: the account gh runs as, and git fetches as; null for gh's active one, and for
+ *   git signing in as it would.
  */
 
 /**
@@ -62,13 +63,14 @@ import { spaceShowing } from "./live.js";
 /** @typedef {RowBase & CheckoutFacts} CheckoutRow */
 
 /**
- * @typedef {RowBase & { kind: "branch", branch: string, remote: string | null, author: string, committedAt: number, pull: import("./github.js").PullRequest | null }} BranchRow
- *   `pull`: the pull request the branch holds; it is listed with the pull requests instead unless it is outside the scope or stayed here.
+ * @typedef {RowBase & { kind: "branch", branch: string, remote: string | null, account: string | null, author: string, committedAt: number, pull: import("./github.js").PullRequest | null }} BranchRow
+ *   `account`: the account a branch only on a remote is fetched as; null for git signing in as it would. `pull`: the pull
+ *   request the branch holds; it is listed with the pull requests instead unless it is outside the scope or stayed here.
  */
 
 /**
- * @typedef {RowBase & { kind: "pull", pull: import("./github.js").PullRequest, github: import("./github.js").GitHubRepo, via: string | null }} PullRow
- *   `via`: the machine gh runs on.
+ * @typedef {RowBase & { kind: "pull", pull: import("./github.js").PullRequest, github: import("./github.js").GitHubRepo, via: string | null, account: string | null }} PullRow
+ *   `via`: the machine gh runs on. `account`: the account it runs as; null for its active one.
  */
 
 /** @typedef {RowBase & { kind: "pulls-off", off: import("./github.js").PullsOff }} PullsOffRow  Stands in for the pull requests when there are none to read. */
@@ -188,9 +190,10 @@ function branchKey({ name, remote }) {
 /**
  * @param {import("./git.js").Branch} branch
  * @param {import("./github.js").PullRequest | null} pull
+ * @param {string | null} account  The account git fetches from GitHub as; null for signing in as it would.
  * @returns {BranchRow}
  */
-function branchRow(branch, pull) {
+function branchRow(branch, pull, account) {
   return {
     kind: "branch",
     key: branchKey(branch),
@@ -199,6 +202,7 @@ function branchRow(branch, pull) {
     score: 0,
     branch: branch.name,
     remote: branch.remote,
+    account: branch.remote === null ? null : account,
     author: branch.author,
     committedAt: branch.committedAt,
     pull,
@@ -243,9 +247,10 @@ function pullsByBranch(repo, pulls) {
  * @param {import("./live.js").Live} live
  * @param {Record<string, import("./git.js").Changes>} changes
  * @param {import("./github.js").PullRequest[]} pulls
+ * @param {string | null} account  The account git fetches from GitHub as; null for signing in as it would.
  * @returns {{ checkouts: CheckoutRow[], branches: BranchRow[], held: Map<number, string> }}  `held`: the key of the row of the branch that holds each pull request.
  */
-function repoRows(repo, live, changes, pulls) {
+function repoRows(repo, live, changes, pulls, account) {
   const branchNamed = new Map(repo.branches.flatMap((branch) => (branch.remote === null ? [[branch.name, branch]] : [])));
   const paired = pullsByBranch(repo, pulls);
   const paths = repo.checkouts.map((checkout) => checkout.path);
@@ -281,7 +286,7 @@ function repoRows(repo, live, changes, pulls) {
   const branches = repo.branches
     .filter((branch) => branch.remote !== null || !repo.checkouts.some((checkout) => checkout.branch === branch.name))
     .sort((a, b) => b.committedAt - a.committedAt)
-    .map((branch) => branchRow(branch, paired.get(branchKey(branch)) ?? null));
+    .map((branch) => branchRow(branch, paired.get(branchKey(branch)) ?? null, account));
   return { checkouts, branches, held: new Map([...paired].map(([key, pull]) => [pull.number, key])) };
 }
 
@@ -422,7 +427,7 @@ export function homeView({ repo, live, filter, highlight, changes, base, pulls, 
       shownScope,
     );
   }
-  const { checkouts, branches, held } = repoRows(repo, live, changes, on?.pulls ?? []);
+  const { checkouts, branches, held } = repoRows(repo, live, changes, on?.pulls ?? [], fetchAccount(pulls, repo.machine));
   const name = filter.trim();
   /** @type {Only} */
   const only = name.startsWith("#") ? "pulls" : name.startsWith("@") ? "authors" : null;
@@ -439,7 +444,17 @@ export function homeView({ repo, live, filter, highlight, changes, base, pulls, 
       const key = held.get(number);
       if (pull !== undefined && (key === undefined || !(checkedOut.has(key) || kept.branches.includes(key)))) {
         const title = `#${String(number)} ${pull.title}`;
-        pullRows.push({ kind: "pull", key: key ?? `pull:${String(number)}`, title, positions: [], score: 0, pull, github, via: on.via });
+        pullRows.push({
+          kind: "pull",
+          key: key ?? `pull:${String(number)}`,
+          title,
+          positions: [],
+          score: 0,
+          pull,
+          github,
+          via: on.via,
+          account: on.account,
+        });
       }
     }
   }
@@ -529,7 +544,7 @@ export function homeView({ repo, live, filter, highlight, changes, base, pulls, 
 export function baseView(repo, base, filter, highlight) {
   const rows = [...repo.branches]
     .sort((a, b) => b.committedAt - a.committedAt)
-    .map((branch) => branchRow(branch, null))
+    .map((branch) => branchRow(branch, null, null))
     .sort((a, b) => Number(b.title === base) - Number(a.title === base));
   const found = matching(rows, filter.trim(), null);
   return viewOf(found.length === 0 ? [] : [{ id: "bases", rows: found, reading: false, limited: null }], highlight, rows.length, null);
@@ -603,7 +618,10 @@ export function primaryAction(row) {
       }
       return row.missing ? null : { kind: "create", source: { kind: "checkout", path: row.path, branch: row.branch } };
     case "pull":
-      return { kind: "create", source: { kind: "pull", number: row.pull.number, github: row.github, via: row.via } };
+      return {
+        kind: "create",
+        source: { kind: "pull", number: row.pull.number, github: row.github, via: row.via, account: row.account },
+      };
     case "pulls-off":
       return { kind: "pulls-off" };
     case "pulls-none":
@@ -611,7 +629,10 @@ export function primaryAction(row) {
     case "branch":
       return {
         kind: "create",
-        source: row.remote === null ? { kind: "branch", branch: row.branch } : { kind: "remote", remote: row.remote, branch: row.branch },
+        source:
+          row.remote === null
+            ? { kind: "branch", branch: row.branch }
+            : { kind: "remote", remote: row.remote, branch: row.branch, account: row.account },
       };
     case "new":
       if (row.name === "") {
@@ -637,15 +658,16 @@ export function primaryAction(row) {
  * @param {import("./live.js").Live} live
  * @param {string} name
  * @param {string} base
+ * @param {string | null} account  The account git fetches from GitHub as; null for signing in as it would.
  * @returns {{ state: "empty" | "invalid" | "free" | "branch" | "checkout" | "missing" | "space", problem: string | null, action: Action | null }}
  *   `missing`: the name's checkout is one whose folder is gone, which nothing can be opened on.
  */
-export function nameCheck(repo, live, name, base) {
+export function nameCheck(repo, live, name, base, account) {
   const wanted = name.trim();
   if (wanted === "") {
     return { state: "empty", problem: null, action: null };
   }
-  const { checkouts, branches } = repoRows(repo, live, {}, []);
+  const { checkouts, branches } = repoRows(repo, live, {}, [], account);
   const taken = checkouts.find((row) => row.branch === wanted) ?? branches.find((row) => row.title === wanted || row.branch === wanted);
   if (taken !== undefined) {
     const state = taken.kind === "branch" ? "branch" : taken.missing ? "missing" : taken.space === null ? "checkout" : "space";

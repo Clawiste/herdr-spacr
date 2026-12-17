@@ -23,6 +23,7 @@ test("a snapshot keeps the repo's GitHub repo, what its branches follow, and its
     { ...SNAPSHOT, pulls: { status: "off", off: { reason: "not-github" }, readAt: NOW } },
     { ...SNAPSHOT, pulls: { status: "off", off: { reason: "missing", machine: "nas" }, readAt: NOW } },
     { ...SNAPSHOT, pulls: { status: "off", off: { reason: "signed-out", machine: null, code: 1 }, readAt: NOW } },
+    { ...SNAPSHOT, pulls: { status: "off", off: { reason: "signed-out", machine: "nas", code: null }, readAt: NOW } },
   ];
   for (const snapshot of snapshots) {
     expect(parseSnapshot(storedSnapshot(snapshot, null).text)).toEqual(snapshot);
@@ -30,6 +31,15 @@ test("a snapshot keeps the repo's GitHub repo, what its branches follow, and its
   const { text } = storedSnapshot(withPulls, null);
   expect(parseSnapshot(text.replace('"checks":"failed"', '"checks":"broken"'))).toBeNull();
   expect(parseSnapshot(text.replace('"ssh":true', '"ssh":"yes"'))).toBeNull();
+});
+
+test("a snapshot remembers the account gh read the pull requests as, and one without an account is not this version's", () => {
+  /** @type {import("../../mods/spacr/core/snapshot.js").Snapshot} */
+  const asKim = { ...SNAPSHOT, repo: GITHUB_REPO, pulls: { ...PULLS, account: "kim" } };
+  const { text } = storedSnapshot(asKim, null);
+  expect(parseSnapshot(text)).toEqual(asKim);
+  expect(parseSnapshot(text.replace('"account":"kim",', ""))).toBeNull();
+  expect(parseSnapshot(text.replace('"account":"kim"', '"account":7'))).toBeNull();
 });
 
 test("a snapshot is found from any folder inside any of the repo's checkouts, on the same machine only", () => {
@@ -60,14 +70,14 @@ test("what is not a snapshot of this version reads as none", () => {
     "",
     "{ nope",
     "[]",
-    JSON.stringify({ version: 2, ...SNAPSHOT }),
-    JSON.stringify({ version: 4, ...SNAPSHOT }),
-    JSON.stringify({ version: 3, repo: { main: 3 } }),
+    JSON.stringify({ version: 3, ...SNAPSHOT }),
+    JSON.stringify({ version: 5, ...SNAPSHOT }),
+    JSON.stringify({ version: 4, repo: { main: 3 } }),
   ]) {
     expect(parseSnapshot(text)).toBeNull();
   }
   expect(savedKey("{ nope", null, "/code/app")).toBeNull();
-  expect(savedKey(JSON.stringify({ version: 3, repos: [3, { key: 1 }] }), null, "/code/app")).toBeNull();
+  expect(savedKey(JSON.stringify({ version: 4, repos: [3, { key: 1 }] }), null, "/code/app")).toBeNull();
 });
 
 test("saving again moves the repo to the front, and the twenty-first repo falls off the end", () => {
@@ -111,6 +121,7 @@ test("a repo with hundreds of pull requests keeps the newest 100 of each scope, 
   const pulls = {
     status: "on",
     via: null,
+    account: null,
     lists: { mine: { numbers: numbers.slice(0, 3), full: false }, review: { numbers: [], full: false }, all: { numbers, full: false } },
     pulls: many,
     readAt: NOW,
@@ -152,5 +163,5 @@ test("the repos with a saved list come back newest first from the list alone, ea
     },
   ]);
   expect(savedRepos(null)).toEqual([]);
-  expect(savedRepos(second.indexText.replace('"version":3', '"version":2'))).toEqual([]);
+  expect(savedRepos(second.indexText.replace('"version":4', '"version":3'))).toEqual([]);
 });

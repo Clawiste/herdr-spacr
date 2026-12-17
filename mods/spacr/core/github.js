@@ -49,8 +49,8 @@ import { isRecord } from "./config.js";
  *
  * @typedef {{ reason: "not-github" }
  *   | { reason: "missing", machine: string | null }
- *   | { reason: "signed-out", machine: string | null, code: number }} PullsOff
- *   `code`: what `gh auth status` exited with.
+ *   | { reason: "signed-out", machine: string | null, code: number | null }} PullsOff
+ *   `code`: what `gh auth status` exited with; null when it answered in JSON with no account of github.com it can use.
  */
 
 /** @typedef {{ numbers: number[], full: boolean }} PullList  One scope's pull requests, newest first; `full` when the limit cut it. */
@@ -58,9 +58,20 @@ import { isRecord } from "./config.js";
 /**
  * The repo's open pull requests in every scope, or why there are none.
  *
- * @typedef {{ status: "on", via: string | null, lists: Record<Scope, PullList>, pulls: PullRequest[] }
+ * @typedef {{ status: "on", via: string | null, account: string | null, lists: Record<Scope, PullList>, pulls: PullRequest[] }
  *   | { status: "off", off: PullsOff }} PullsRead
- *   `via`: the machine gh runs on, null for this computer.
+ *   `via`: the machine gh runs on, null for this computer. `account`: the login gh runs as; null for gh's active account,
+ *   with no choice made: one account it can use, a gh older than 2.81, or a token from the environment.
+ */
+
+/**
+ * Who `gh auth status --json hosts` says is signed in to github.com.
+ *
+ * @typedef {object} SignedIn
+ * @property {string[]} usable  The accounts gh can run as, in gh's order.
+ * @property {string | null} active  The account gh runs as when told none; null when it cannot be used.
+ * @property {boolean} environment  The active account's token comes from GH_TOKEN or GITHUB_TOKEN, which chose it already.
+ * @property {boolean} timedOut  gh knows accounts, and checking each of them took too long.
  */
 
 /** @typedef {PullsRead & { readAt: number }} Pulls  `readAt`: when they were read, in milliseconds. */
@@ -71,6 +82,10 @@ export const SCOPES = /** @type {const} */ (["mine", "review", "all"]);
 // person wrote is the one that names the repo on GitHub.
 export const CONFIG_ARGS = ["config", "--get-regexp", "^(remote\\..+\\.(url|gh-resolved)|branch\\..+\\.(remote|merge))$"];
 export const AUTH_ARGS = ["auth", "status", "--hostname", "github.com"];
+export const ACCOUNTS_ARGS = [...AUTH_ARGS, "--json", "hosts"];
+export const PERMISSION_FIELDS = "viewerPermission";
+/** The git setting of the credential helpers git asks for https://github.com. */
+export const GITHUB_HELPER = "credential.https://github.com.helper";
 export const PULL_FIELDS =
   "number,title,url,author,headRefName,headRepository,headRepositoryOwner,isCrossRepository,maintainerCanModify,baseRefName";
 export const LIST_FIELDS = `${PULL_FIELDS},isDraft,reviewDecision,statusCheckRollup,updatedAt`;
@@ -92,6 +107,8 @@ const REVIEWS = new Map([
   ["CHANGES_REQUESTED", "changes"],
   ["REVIEW_REQUIRED", "required"],
 ]);
+const PERMISSIONS_LEAST_FIRST = ["READ", "TRIAGE", "WRITE", "MAINTAIN", "ADMIN"];
+const ENVIRONMENT_TOKENS = ["GH_TOKEN", "GITHUB_TOKEN"];
 const SCP_LIKE = /^(?:[^@/]+@)?github\.com:([^/]+)\/([^/]+?)(?:\.git)?\/?$/i;
 const WITH_SCHEME = /^(https?|ssh|git|git\+ssh|ssh\+git):\/\/(?:[^@/]+@)?github\.com(?::\d+)?\/([^/]+)\/([^/]+?)(?:\.git)?\/?$/i;
 // gh's own order for the remote that stands for the repo (cli/cli context/remote.go): upstream, github, origin, the rest.
@@ -120,6 +137,18 @@ export function parseGitHubUrl(url) {
     return { owner: full[2], name: full[3], ssh: full[1].toLowerCase().includes("ssh") };
   }
   return null;
+}
+
+/**
+ * @param {string | null} account  The account gh runs as; null for its active one.
+ * @param {Record<string, string>} remotes  The clone's remotes by name, with their addresses as written in the config.
+ * @param {string} remote  A remote's name, or an address.
+ * @returns {string | null}  The account git signs in to GitHub as to fetch from the remote: the given one when the remote is
+ *   written as an https address on github.com; else null, for signing in as git would.
+ */
+export function signInAs(account, remotes, remote) {
+  const address = new Map(Object.entries(remotes)).get(remote) ?? remote;
+  return WITH_SCHEME.exec(address)?.[1]?.toLowerCase() === "https" ? account : null;
 }
 
 /**
@@ -350,6 +379,84 @@ export function parseDefaultBranch(stdout) {
   const value = json(stdout);
   const ref = isRecord(value) ? value["defaultBranchRef"] : null;
   return isRecord(ref) && typeof ref["name"] === "string" && ref["name"] !== "" ? ref["name"] : null;
+}
+
+/**
+ * @param {Pulls | null} pulls
+ * @param {string | null} machine  The repo's machine.
+ * @returns {string | null}  The account git fetches from GitHub as: the one gh read the pull requests as, when gh runs on
+ *   the repo's machine, as an account of another machine's gh is not one git there can sign in as; else null, for signing in
+ *   as git would.
+ */
+export function fetchAccount(pulls, machine) {
+  return pulls?.status === "on" && pulls.via === machine ? pulls.account : null;
+}
+
+/**
+ * @param {string} stdout  What `gh auth status` printed with ACCOUNTS_ARGS.
+ * @returns {SignedIn | null}  null when it is not what gh prints.
+ */
+export function parseAccounts(stdout) {
+  const value = json(stdout);
+  const hosts = isRecord(value) ? value["hosts"] : null;
+  if (!isRecord(hosts)) {
+    return null;
+  }
+  const listed = hosts["github.com"] ?? [];
+  if (!Array.isArray(listed)) {
+    return null;
+  }
+  /** @type {unknown[]} */
+  const values = listed;
+  const entries = values.flatMap((entry) =>
+    isRecord(entry) && typeof entry["login"] === "string" && typeof entry["state"] === "string"
+      ? [{ login: entry["login"], state: entry["state"], active: entry["active"] === true, source: entry["tokenSource"] }]
+      : [],
+  );
+  if (entries.length !== values.length) {
+    return null;
+  }
+  const usable = entries.filter((entry) => entry.state === "success");
+  const active = usable.find((entry) => entry.active);
+  return {
+    usable: usable.map((entry) => entry.login),
+    active: active?.login ?? null,
+    environment: entries.some((entry) => entry.active && typeof entry.source === "string" && ENVIRONMENT_TOKENS.includes(entry.source)),
+    timedOut: entries.length > 0 && entries.every((entry) => entry.state === "timeout"),
+  };
+}
+
+/**
+ * @param {string} stdout  What `gh repo view --json` printed with PERMISSION_FIELDS.
+ * @returns {string | null}  What the account may do in the repo, as GitHub names it.
+ */
+export function parsePermission(stdout) {
+  const value = json(stdout);
+  return isRecord(value) && typeof value["viewerPermission"] === "string" ? value["viewerPermission"] : null;
+}
+
+/**
+ * The account with the most access to the repo. Of several with the same, the
+ * one that owns a remote of the clone, else the active one.
+ *
+ * @param {Map<string, string | null>} permissions  What each account may do in the repo, by login; null when it cannot see it.
+ * @param {string | null} active  The account gh runs as when told none.
+ * @param {GitHubRepo} github
+ * @returns {string | null}  null when no account can see the repo.
+ */
+export function pickAccount(permissions, active, github) {
+  const owners = new Set(
+    Object.values(github.remotes).flatMap((url) => {
+      const parsed = parseGitHubUrl(url);
+      return parsed === null ? [] : [parsed.owner.toLowerCase()];
+    }),
+  );
+  const seeing = [...permissions].flatMap(([login, permission]) =>
+    permission === null ? [] : [{ login, rank: PERMISSIONS_LEAST_FIRST.indexOf(permission) }],
+  );
+  const best = Math.max(...seeing.map((each) => each.rank));
+  const tied = seeing.filter((each) => each.rank === best).map((each) => each.login);
+  return tied.find((login) => owners.has(login.toLowerCase())) ?? tied.find((login) => login === active) ?? tied[0] ?? null;
 }
 
 /**

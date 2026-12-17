@@ -49,6 +49,9 @@
     "nohup",
     "caffeinate",
     "backquote",
-    "backquotes"
+    "backquotes",
+    "tokenless",
+    "elif",
+    "NOSYSTEM"
   ]
 }

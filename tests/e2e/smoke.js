@@ -73,7 +73,7 @@ const GIT_BIN = join(ROOT, "git-bin");
 // wt 0.81.0 refuses an older git: "Git 2.39.5 is unsupported; Worktrunk requires Git 2.43.0 or newer".
 const WT_GIT = { major: 2, minor: 43 };
 
-const PLAIN_GIT = { GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null" };
+const PLAIN_GIT = { GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
 const HERE = { HC_SESSION: "a", XDG_STATE_HOME: join(ROOT, "a"), XDG_CONFIG_HOME: CONFIG };
 const THERE = { HC_SESSION: "b", XDG_STATE_HOME: join(ROOT, "b"), XDG_CONFIG_HOME: CONFIG };
 const APP = { ...HERE, HERDR_APP_HOME: HOME, HERDR_APP_NO_UPDATE: "1", HERDR_APP_NO_SOUND: "1", HERDR_TELEMETRY: "0" };
@@ -103,6 +103,7 @@ const PR_APP = {
   SPACR_GH_FIXTURES: GH,
   GIT_CONFIG_GLOBAL: join(CONFIG, "git/config"),
   GIT_CONFIG_SYSTEM: "/dev/null",
+  GIT_CONFIG_NOSYSTEM: "1",
   GIT_ALLOW_PROTOCOL: "file",
 };
 
@@ -1012,10 +1013,10 @@ async function calledGh(what, since, ...wanted) {
 
 /**
  * Moves the highlight to the first pull request and waits until the preview
- * asks gh for its description. Until the dialog has the pull requests the
- * moves land elsewhere and nothing is asked, so they are sent again: from the
- * first row they always land on the same one, and a row's description is asked
- * for only once.
+ * asks gh for its description, as whichever account. Until the dialog has the
+ * pull requests the moves land elsewhere and nothing is asked, so they are sent
+ * again: from the first row they always land on the same one, and a row's
+ * description is asked for only once.
  *
  * @param {number} number  The pull request that is the first one.
  */
@@ -1023,7 +1024,7 @@ async function highlightPull(number) {
   const since = (await ghCalls()).length;
   await until(`the highlight on pull request #${String(number)}`, async () => {
     await send("first", "section_next");
-    const calls = (await ghCalls()).slice(since);
+    const calls = (await ghCalls()).slice(since).map((call) => call.replace(/^as \S+: /, ""));
     return calls.some((call) => call.startsWith(`pr view ${String(number)} `) && call.endsWith("--json body,statusCheckRollup"))
       ? true
       : undefined;
@@ -1149,8 +1150,12 @@ async function pullRequests() {
   await git(work, "commit", "--quiet", "--allow-empty", "--message=from the fork");
   await git(work, "push", "--quiet", fork, "offline");
   await git(work, "push", "--quiet", "origin", "offline:refs/pull/7/head");
+  // Two accounts: lee, the active one, may only read the repo, and kim may write to it, so spacr reads as kim.
   writeGhAnswers(GH, {
     signedIn: true,
+    accounts: ["lee success true keyring", "kim success false keyring"],
+    permissions: { lee: "READ", kim: "WRITE" },
+    mine: { kim: [8] },
     base: { owner: "acme", name: "spacr" },
     samples: [
       {
@@ -1250,13 +1255,23 @@ async function pullRequests() {
     // From the repo itself: the head branch is fetched and follows the repo's remote, as `gh pr checkout` sets it up.
     await openSpacr("pr-01-reading.png");
     await calledGh(
-      "spacr to read the pull requests with the stand-in gh, which no other gh may stand in for",
+      "spacr to read the pull requests with the stand-in gh, which no other gh may stand in for, as the account with the most access",
       0,
-      "auth status",
-      "pr list",
-      "pr list",
-      "pr list",
+      "auth status --hostname github.com --json hosts",
+      "as kim: pr list",
+      "as kim: pr list",
+      "as kim: pr list",
     );
+    assert.deepEqual(
+      (await ghCalls()).filter((call) => call.includes("viewerPermission")).sort(),
+      ["as kim: repo view acme/spacr --json viewerPermission", "as lee: repo view acme/spacr --json viewerPermission"],
+      "spacr did not ask GitHub once as each account which one to read as.",
+    );
+    // Mine is kim's own pull request, not lee's #6.
+    await send("scope_next");
+    await highlightPull(8);
+    await send("scope_prev");
+    const fetching = (await traced()).length;
     await highlightPull(6);
     await app("shot", join(SHOTS, "pr-02-pull-request.png"));
     await send("confirm");
@@ -1264,11 +1279,39 @@ async function pullRequests() {
     await shown(same);
     assert.equal(await settingsOf(folder, "feat/same"), "branch.feat/same.remote origin\nbranch.feat/same.merge refs/heads/feat/same\n");
     assert.equal(await git(same, "rev-parse", "HEAD"), await git(base, "rev-parse", "refs/pull/6/head"));
+    const fetches = (await traced())
+      .slice(fetching)
+      .filter((event) => event.event === "start" && (event.argv ?? []).includes("fetch"))
+      .map((event) => (event.argv ?? []).join(" "));
+    assert.ok(fetches.length > 0, "spacr fetched nothing for the pull request.");
+    for (const fetch of fetches) {
+      assert.ok(
+        fetch.includes("-c credential.https://github.com.helper= -c credential.https://github.com.helper=!f() {"),
+        `git fetched without signing in as kim: ${fetch}`,
+      );
+    }
     await app("shot", join(SHOTS, "pr-03-created.png"));
 
     // From a fork that lets maintainers push: the pull request's ref is fetched, and the branch follows the fork.
+    const reopened = (await ghCalls()).length;
     await openSpacr("pr-04-from-new-space.png");
     await highlightPull(7);
+    await calledGh(
+      "spacr, in a space whose folder its saved list does not know yet, to choose the account with the most access again",
+      reopened,
+      "auth status --hostname github.com --json hosts",
+      "as kim: pr list",
+      "as kim: pr list",
+      "as kim: pr list",
+    );
+    assert.deepEqual(
+      (await ghCalls())
+        .slice(reopened)
+        .filter((call) => call.includes("viewerPermission"))
+        .sort(),
+      ["as kim: repo view acme/spacr --json viewerPermission", "as lee: repo view acme/spacr --json viewerPermission"],
+      "spacr did not ask GitHub once as each account which one to read as, from a space its saved list does not know.",
+    );
     await app("shot", join(SHOTS, "pr-05-fork.png"));
     await send("confirm");
     const offline = join(TREES, "spacr", "offline");
@@ -1290,7 +1333,38 @@ async function pullRequests() {
     } else {
       await worktrunk(folder);
     }
+
+    // Back in the repo's own space, whose saved list is found: pull requests read again at once are read as the account it remembers.
+    await writeFile(
+      join(PR_HOME, "spacr/config.json"),
+      JSON.stringify({ version: 1, fetch: { interval_minutes: 0 }, pr: { default_scope: "all", refresh_minutes: 0.01 } }),
+    );
+    const repoSpace = await space(`the space in ${folder}`, (candidate) => candidate.folder === folder);
+    await app("do", "space.select", "--id", repoSpace.id);
+    await space(`the space in ${folder} to be shown`, (candidate) => candidate.id === repoSpace.id && candidate.active);
+    const remembered = (await ghCalls()).length;
+    await openSpacr("pr-07-remembered.png");
+    await calledGh(
+      "spacr to read the pull requests again as the account it remembers",
+      remembered,
+      "auth status --hostname github.com --json hosts",
+      "as kim: pr list",
+      "as kim: pr list",
+      "as kim: pr list",
+    );
+    assert.deepEqual(
+      (await ghCalls()).slice(remembered).filter((call) => call.includes("viewerPermission")),
+      [],
+      "spacr asked GitHub again which account to read as, though its saved list remembers one.",
+    );
+    await send("back");
+    await closed();
     await gallery(folder);
+
+    const kept = await readdir(join(PR_HOME, "data"), { recursive: true, withFileTypes: true });
+    for (const file of [GIT_TRACE, GH_CALLS, ...kept.flatMap((entry) => (entry.isFile() ? [join(entry.parentPath, entry.name)] : []))]) {
+      assert.ok(!(await readFile(file, "utf8")).includes("stand-in-token-for-"), `${file} holds a GitHub token.`);
+    }
   } catch (error) {
     await run(["herdr-app", "shot", join(SHOTS, "pr-failed.png")], PR_APP);
     throw error;
@@ -1359,6 +1433,7 @@ if (!INSTALL_ONLY && WT !== null) {
     WORKTRUNK_SYSTEM_CONFIG_PATH: join(WT_HOME, "system.toml"),
     GIT_CONFIG_GLOBAL: join(CONFIG, "git/config"),
     GIT_CONFIG_SYSTEM: "/dev/null",
+    GIT_CONFIG_NOSYSTEM: "1",
   };
   await mkdir(WT_BIN);
   await mkdir(WT_HOME);

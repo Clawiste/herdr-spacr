@@ -51,7 +51,12 @@ const PROGRESS = {
   startedAt: NOW - 6000,
   machine: "nas",
   asking: false,
-  again: { kind: "create", ...WANTED, source: { kind: "remote", remote: "origin", branch: "paging" }, title: "origin/paging" },
+  again: {
+    kind: "create",
+    ...WANTED,
+    source: { kind: "remote", remote: "origin", branch: "paging", account: null },
+    title: "origin/paging",
+  },
 };
 
 const REPO_TEXT = JSON.stringify(
@@ -219,6 +224,7 @@ const LONG_NAMES = {
   pulls: {
     status: "on",
     via: null,
+    account: null,
     lists: {
       mine: { numbers: [1, 7], full: false },
       review: { numbers: [], full: false },
@@ -1008,6 +1014,49 @@ describe("what the texts say", () => {
     expect(checkout).not.toContain("Open space");
     expect(draw({ ...READY, abandoned: true, filter: "topic" })).not.toContain("Options…");
     expect(draw({ ...READY, highlight: "checkout:/w/app/old" })).toContain("Remove…");
+  });
+
+  test("the header names the account gh read the pull requests as, only when spacr chose one", () => {
+    const nas = { ...WITH_PULLS.source, repo: { ...WITH_PULLS.source.repo, machine: "nas" } };
+    const asKim = WITH_PULLS.pulls?.status === "on" ? { ...WITH_PULLS.pulls, account: "kim" } : null;
+    expect(draw({ ...WITH_PULLS, pulls: asKim })).toContain('"pull requests as kim"');
+    expect(draw({ ...WITH_PULLS, source: nas, pulls: asKim })).toContain('"pull requests via this computer as kim"');
+    expect(draw({ ...WITH_PULLS, source: nas })).toContain('"pull requests via this computer"');
+    expect(draw(WITH_PULLS)).not.toContain("pull requests as");
+  });
+
+  test("the pull requests sheet for a gh with no account it can use names the command it checked, with no exit code", () => {
+    /** @type {import("../../mods/spacr/core/github.js").PullsOff} */
+    const off = { reason: "signed-out", machine: null, code: null };
+    const drawn = draw({ ...WITH_PULLS, pulls: { status: "off", off, readAt: NOW }, sheet: { kind: "pulls-off", off, machine: null } });
+    expect(drawn).toContain("gh auth status --hostname github.com --json hosts (no account of github.com it can use, on this computer)");
+    expect(drawn).not.toContain("exit");
+  });
+
+  test("the error sheet of a program run as an account names the account and shows how it signed in, without a token", () => {
+    const asKim = { ...GIT_FAILED.invocation, args: ["fetch", "origin", "paging"], account: "kim" };
+    /** @param {import("../../mods/spacr/flows/host.js").Invocation} invocation */
+    const failedAs = (invocation) =>
+      draw({
+        ...READY,
+        sheet: {
+          kind: "failure",
+          step: "prepare",
+          done: ["plan"],
+          failure: { ...GIT_FAILED, invocation },
+          again: { kind: "create", ...WANTED },
+          made: null,
+        },
+      });
+    const git = failedAs(asKim);
+    expect(git).toContain("on nas as kim, exit 128");
+    expect(git).toContain(
+      "$ GH_TOKEN=$(gh auth token --hostname github.com --user kim) git -c credential.https://github.com.helper= -c 'credential.https://github.com.helper=!gh auth git-credential' fetch origin paging",
+    );
+    const gh = failedAs({ program: "gh", args: ["pr", "view", "7"], machine: null, account: "kim" });
+    expect(gh).toContain("$ GH_TOKEN=$(gh auth token --hostname github.com --user kim) gh pr view 7");
+    expect(gh).toContain("on this computer as kim");
+    expect(failedAs(GIT_FAILED.invocation)).not.toContain("GH_TOKEN");
   });
 
   test("progress ticks the steps that finished, not the ones the work skipped", () => {

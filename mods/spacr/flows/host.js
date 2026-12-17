@@ -1,3 +1,4 @@
+import { GITHUB_HELPER } from "../core/github.js";
 import { fail, ok } from "../core/result.js";
 
 /**
@@ -12,6 +13,7 @@ import { fail, ok } from "../core/result.js";
  * @property {string} program
  * @property {string[]} args
  * @property {string | null} machine  null for this computer.
+ * @property {string} [account]  The GitHub account it ran as, when spacr chose one.
  */
 
 /**
@@ -139,6 +141,13 @@ export function closeSpace(host, space) {
 
 /** @type {Map<string | null, string>} */
 const homes = new Map();
+/** Runs git with the arguments after `$1`, with `$1` as the account the credential helper below signs in as. */
+const GIT_AS_ACCOUNT = 'SPACR_GH_ACCOUNT=$1; export SPACR_GH_ACCOUNT; shift; exec git "$@"';
+/** Hands git the account's token from gh; with none it tells git to quit, so neither the active account nor a prompt steps in. */
+const ACCOUNT_HELPER =
+  '!f() { GH_TOKEN=$(gh auth token --hostname github.com --user "$SPACR_GH_ACCOUNT") || { echo quit=1; exit 1; }; export GH_TOKEN; exec gh auth git-credential "$@"; }; f';
+// The empty value drops every helper set before it, so the person's own never stores the account's token for github.com.
+const SIGN_IN = ["-c", `${GITHUB_HELPER}=`, "-c", `${GITHUB_HELPER}=${ACCOUNT_HELPER}`];
 
 /**
  * @param {FlowHost} host
@@ -166,11 +175,16 @@ export async function homeFolder(host, machine) {
  * @param {string} cwd
  * @param {string[]} args
  * @param {number} [timeout]  In milliseconds, for the commands that move data.
+ * @param {string | null} [account]  The GitHub account git signs in to https://github.com as, through gh; none to sign in as
+ *   git would.
  * @returns {Promise<import("../core/result.js").Result<string, Failure>>}  What git printed when it exited with 0.
  */
-export async function git(host, { machine }, cwd, args, timeout) {
-  return succeeded(
-    { program: "git", args, machine },
-    await host.exec("git", args, { cwd, machine, ...(timeout === undefined ? {} : { timeout }) }),
-  );
+export async function git(host, { machine }, cwd, args, timeout, account) {
+  const options = { cwd, machine, ...(timeout === undefined ? {} : { timeout }) };
+  return account === undefined || account === null
+    ? succeeded({ program: "git", args, machine }, await host.exec("git", args, options))
+    : succeeded(
+        { program: "git", args, machine, account },
+        await host.exec("sh", ["-c", GIT_AS_ACCOUNT, "sh", account, ...SIGN_IN, ...args], options),
+      );
 }

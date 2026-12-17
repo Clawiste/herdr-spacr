@@ -1,16 +1,21 @@
 import { expect, test } from "bun:test";
 import {
+  fetchAccount,
   isPullBranch,
+  parseAccounts,
   parseDefaultBranch,
   parseGitHubUrl,
+  parsePermission,
   parsePullDetails,
   parsePullHead,
   parsePullList,
   parseRemoteConfig,
+  pickAccount,
   pullTracking,
+  signInAs,
 } from "../../mods/spacr/core/github.js";
 import { checkRun, listed, statusContext, viewed } from "../support/gh.js";
-import { GITHUB, branch, pull } from "../support/samples.js";
+import { GITHUB, NOW, PULLS, branch, pull } from "../support/samples.js";
 
 const BASE = { owner: "acme", name: "app" };
 
@@ -234,4 +239,155 @@ test("in gh's fork layout, with origin the person's fork and upstream the repo, 
   expect(isPullBranch(theirs, layout, { ...branch("feat/mine", 1), tracking: { remote: "upstream", merge: "refs/heads/feat/mine" } })).toBe(
     false,
   );
+});
+
+test("gh's accounts of github.com: the ones it can use, the active one, and whether a token from the environment is in charge", () => {
+  /** @param {unknown[]} entries */
+  const status = (entries) => JSON.stringify({ hosts: { "github.com": entries } });
+  const lee = { login: "lee", state: "success", active: true, tokenSource: "keyring", host: "github.com" };
+  const kim = { login: "kim", state: "success", active: false, tokenSource: "keyring", host: "github.com" };
+  expect(parseAccounts(status([lee, kim, { ...kim, login: "old", state: "error" }]))).toEqual({
+    usable: ["lee", "kim"],
+    active: "lee",
+    environment: false,
+    timedOut: false,
+  });
+  expect(parseAccounts(status([{ ...lee, state: "refresh_expired" }, kim]))).toEqual({
+    usable: ["kim"],
+    active: null,
+    environment: false,
+    timedOut: false,
+  });
+  expect(parseAccounts(status([{ ...lee, tokenSource: "GH_TOKEN", state: "error" }, kim]))).toMatchObject({ environment: true });
+  expect(parseAccounts(status([{ ...lee, tokenSource: "GITHUB_TOKEN" }]))).toMatchObject({ environment: true, usable: ["lee"] });
+  expect(
+    parseAccounts(
+      status([
+        { ...lee, state: "timeout" },
+        { ...kim, state: "timeout" },
+      ]),
+    ),
+  ).toMatchObject({ usable: [], timedOut: true });
+  expect(parseAccounts(JSON.stringify({ hosts: {} }))).toEqual({ usable: [], active: null, environment: false, timedOut: false });
+  for (const stdout of ["", "nope", "[]", JSON.stringify({ hosts: { "github.com": {} } }), status([{ login: "lee" }]), status([7])]) {
+    expect(parseAccounts(stdout)).toBeNull();
+  }
+});
+
+test("of the accounts, the one with the most access wins; of equals, the one that owns a remote of the clone, then the active one", () => {
+  const forked = { ...GITHUB, remotes: { origin: "https://github.com/Kim/app.git", upstream: "git@github.com:acme/app.git" } };
+  /** @param {[string, string | null][]} entries */
+  const may = (entries) => new Map(entries);
+  expect(
+    pickAccount(
+      may([
+        ["lee", "READ"],
+        ["kim", "WRITE"],
+      ]),
+      "lee",
+      GITHUB,
+    ),
+  ).toBe("kim");
+  expect(
+    pickAccount(
+      may([
+        ["lee", "ADMIN"],
+        ["kim", "MAINTAIN"],
+      ]),
+      "kim",
+      GITHUB,
+    ),
+  ).toBe("lee");
+  expect(
+    pickAccount(
+      may([
+        ["lee", "READ"],
+        ["kim", "TRIAGE"],
+      ]),
+      "lee",
+      GITHUB,
+    ),
+  ).toBe("kim");
+  expect(
+    pickAccount(
+      may([
+        ["lee", "READ"],
+        ["kim", "READ"],
+      ]),
+      "lee",
+      forked,
+    ),
+  ).toBe("kim");
+  expect(
+    pickAccount(
+      may([
+        ["lee", "READ"],
+        ["kim", "READ"],
+      ]),
+      "kim",
+      GITHUB,
+    ),
+  ).toBe("kim");
+  expect(
+    pickAccount(
+      may([
+        ["lee", "READ"],
+        ["kim", "READ"],
+      ]),
+      null,
+      GITHUB,
+    ),
+  ).toBe("lee");
+  expect(
+    pickAccount(
+      may([
+        ["acme", "READ"],
+        ["kim", "READ"],
+      ]),
+      "kim",
+      GITHUB,
+    ),
+  ).toBe("acme");
+  expect(
+    pickAccount(
+      may([
+        ["lee", null],
+        ["kim", "READ"],
+      ]),
+      "lee",
+      GITHUB,
+    ),
+  ).toBe("kim");
+  expect(
+    pickAccount(
+      may([
+        ["lee", null],
+        ["kim", null],
+      ]),
+      "lee",
+      GITHUB,
+    ),
+  ).toBeNull();
+  expect(parsePermission(JSON.stringify({ viewerPermission: "WRITE" }))).toBe("WRITE");
+  expect(parsePermission(JSON.stringify({ viewerPermission: null }))).toBeNull();
+  expect(parsePermission("nope")).toBeNull();
+});
+
+test("git signs in as the chosen account only to a remote written over https on github.com, and only where gh read them", () => {
+  const remotes = { origin: "https://github.com/acme/app.git", mine: "git@github.com:lee/app.git", lab: "https://gitlab.com/acme/app.git" };
+  expect(signInAs("kim", remotes, "origin")).toBe("kim");
+  expect(signInAs(null, remotes, "origin")).toBeNull();
+  expect(signInAs("kim", remotes, "mine")).toBeNull();
+  expect(signInAs("kim", remotes, "lab")).toBeNull();
+  expect(signInAs("kim", remotes, "HTTPS://GitHub.com/mkay/app")).toBe("kim");
+  expect(signInAs("kim", remotes, "ssh://git@github.com/mkay/app.git")).toBeNull();
+  expect(signInAs("kim", remotes, "http://github.com/mkay/app.git")).toBeNull();
+  expect(signInAs("kim", remotes, "gone")).toBeNull();
+  const asKim = { ...PULLS, account: "kim" };
+  expect(fetchAccount(asKim, null)).toBe("kim");
+  expect(fetchAccount({ ...asKim, via: "nas" }, "nas")).toBe("kim");
+  expect(fetchAccount(asKim, "nas")).toBeNull();
+  expect(fetchAccount(PULLS, null)).toBeNull();
+  expect(fetchAccount({ status: "off", off: { reason: "not-github" }, readAt: NOW }, null)).toBeNull();
+  expect(fetchAccount(null, null)).toBeNull();
 });

@@ -144,7 +144,7 @@ test("the primary action: go to a space, open a checkout, create from a branch, 
   expect(primaryAction(row(shown, "fix/login"))).toEqual({ kind: "create", source: { kind: "branch", branch: "fix/login" } });
   expect(primaryAction(row(shown, "origin/paging"))).toEqual({
     kind: "create",
-    source: { kind: "remote", remote: "origin", branch: "paging" },
+    source: { kind: "remote", remote: "origin", branch: "paging", account: null },
   });
   expect(primaryAction(row(shown, "New branch…"))).toEqual({ kind: "options" });
   expect(primaryAction(null)).toBeNull();
@@ -224,25 +224,25 @@ test("the base picker lists every branch newest first, with the current base on 
 });
 
 test("a name typed for a new branch is free, not valid, or leads to what already has it", () => {
-  expect(nameCheck(REPO, LIVE, "  ", "main")).toEqual({ state: "empty", problem: null, action: null });
-  expect(nameCheck(REPO, LIVE, " topic ", "old")).toEqual({
+  expect(nameCheck(REPO, LIVE, "  ", "main", null)).toEqual({ state: "empty", problem: null, action: null });
+  expect(nameCheck(REPO, LIVE, " topic ", "old", null)).toEqual({
     state: "free",
     problem: null,
     action: { kind: "create", source: { kind: "new", branch: "topic", base: "old" } },
   });
-  expect(nameCheck(REPO, LIVE, "a b", "main")).toEqual({ state: "invalid", problem: "it contains a space", action: null });
-  expect(nameCheck(REPO, LIVE, "fix/login", "main")).toMatchObject({
+  expect(nameCheck(REPO, LIVE, "a b", "main", null)).toEqual({ state: "invalid", problem: "it contains a space", action: null });
+  expect(nameCheck(REPO, LIVE, "fix/login", "main", null)).toMatchObject({
     state: "branch",
     action: { kind: "create", source: { kind: "branch" } },
   });
-  expect(nameCheck(REPO, LIVE, "paging", "main")).toMatchObject({
+  expect(nameCheck(REPO, LIVE, "paging", "main", "kim")).toMatchObject({
     state: "branch",
-    action: { source: { kind: "remote", remote: "origin" } },
+    action: { source: { kind: "remote", remote: "origin", account: "kim" } },
   });
-  expect(nameCheck(REPO, LIVE, "old", "main")).toMatchObject({ state: "checkout", action: { source: { kind: "checkout" } } });
+  expect(nameCheck(REPO, LIVE, "old", "main", null)).toMatchObject({ state: "checkout", action: { source: { kind: "checkout" } } });
   const gone = { ...REPO, checkouts: [...REPO.checkouts, { path: "/w/app/gone", branch: "fix/login", missing: true, locked: null }] };
-  expect(nameCheck(gone, LIVE, "fix/login", "main")).toEqual({ state: "missing", problem: null, action: null });
-  expect(nameCheck(REPO, LIVE, "feat/export", "main")).toEqual({
+  expect(nameCheck(gone, LIVE, "fix/login", "main", null)).toEqual({ state: "missing", problem: null, action: null });
+  expect(nameCheck(REPO, LIVE, "feat/export", "main", null)).toEqual({
     state: "space",
     problem: null,
     action: { kind: "go", space: "s-export" },
@@ -340,8 +340,18 @@ describe("pull requests", () => {
     const shown = onGitHub({ pulls: { ...PULLS, via: "nas" } });
     expect(primaryAction(row(shown, "#401 Offline cache"))).toEqual({
       kind: "create",
-      source: { kind: "pull", number: 401, github: GITHUB, via: "nas" },
+      source: { kind: "pull", number: 401, github: GITHUB, via: "nas", account: null },
     });
+  });
+
+  test("the account gh read them as is the one its rows run gh as, and the one a remote branch is fetched as when gh runs on the repo's machine", () => {
+    const shown = onGitHub({ pulls: { ...PULLS, account: "kim" }, scope: "mine" });
+    expect(primaryAction(row(shown, "#398 Fix login crash"))).toMatchObject({ source: { kind: "pull", via: null, account: "kim" } });
+    expect(primaryAction(row(shown, "origin/paging"))).toMatchObject({ source: { kind: "remote", account: "kim" } });
+    expect(primaryAction(row(shown, "feat/index"))).toEqual({ kind: "create", source: { kind: "branch", branch: "feat/index" } });
+    const elsewhere = onGitHub({ pulls: { ...PULLS, via: "nas", account: "kim" }, scope: "mine" });
+    expect(primaryAction(row(elsewhere, "#398 Fix login crash"))).toMatchObject({ source: { via: "nas", account: "kim" } });
+    expect(primaryAction(row(elsewhere, "origin/paging"))).toMatchObject({ source: { kind: "remote", account: null } });
   });
 
   test("# keeps only rows with a pull request, matched on number and title too; the new-branch row hides", () => {

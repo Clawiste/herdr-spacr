@@ -1,7 +1,7 @@
 import { div } from "gpui-kit";
 import { TextView, h_flex, v_flex } from "gpui-base";
 import { age } from "../core/age.js";
-import { AUTH_ARGS } from "../core/github.js";
+import { ACCOUNTS_ARGS, AUTH_ARGS } from "../core/github.js";
 import { layoutDrawing } from "./drawing.js";
 import { checkMark, homeWritten, reviewWord } from "./list.js";
 
@@ -49,7 +49,7 @@ export function offExplained(off, machine) {
     };
   }
   const where = off.machine ?? "this computer";
-  const command = ["gh", ...AUTH_ARGS].join(" ");
+  const command = ["gh", ...ACCOUNTS_ARGS].join(" ");
   return off.reason === "missing"
     ? {
         why: `The GitHub CLI is not installed on ${where}.`,
@@ -59,7 +59,10 @@ export function offExplained(off, machine) {
       }
     : {
         why: `The GitHub CLI on ${where} is not signed in.`,
-        checked: `${command} (exit ${String(off.code)}, on ${where})`,
+        checked:
+          off.code === null
+            ? `${command} (no account of github.com it can use, on ${where})`
+            : `${["gh", ...AUTH_ARGS].join(" ")} (exit ${String(off.code)}, on ${where})`,
         fix: `gh auth login (run it in a terminal on ${where})`,
         copy: "gh auth login",
       };

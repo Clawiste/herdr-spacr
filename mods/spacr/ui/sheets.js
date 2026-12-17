@@ -2,6 +2,7 @@ import { div } from "gpui-kit";
 import { Checkbox, Input, h_flex, v_flex } from "gpui-base";
 import { chip, destructiveButton, primaryButton, secondaryButton, spinner, waitingButton } from "./buttons.js";
 import { changedLines } from "../core/approval.js";
+import { GITHUB_HELPER } from "../core/github.js";
 import { DIALOG_ONLY, SECTION, chordOf, keysOf } from "../core/keys.js";
 import { panesOf } from "../core/layout-plan.js";
 import { shellWord, visible } from "../core/template.js";
@@ -156,10 +157,16 @@ function box(lines, palette) {
 
 /**
  * @param {import("../flows/host.js").Invocation} invocation
- * @returns {string}  The command as a person would type it.
+ * @returns {string}  The command as a person would type it; one run as an account gets that account's token from gh, as
+ *   spacr's own run did, and holds no token.
  */
-function commandLine({ program, args }) {
-  return `$ ${[program, ...args].map((word) => (/\s/.test(word) ? JSON.stringify(word) : word)).join(" ")}`;
+function commandLine({ program, args, account }) {
+  const typed = (/** @type {string} */ word) => (/\s/.test(word) ? JSON.stringify(word) : word);
+  if (account === undefined) {
+    return `$ ${[program, ...args].map(typed).join(" ")}`;
+  }
+  const signIn = program === "git" ? ["-c", `${GITHUB_HELPER}=`, "-c", shellWord(`${GITHUB_HELPER}=!gh auth git-credential`)] : [];
+  return `$ GH_TOKEN=$(gh auth token --hostname github.com --user ${account}) ${[typed(program), ...signIn, ...args.map(typed)].join(" ")}`;
 }
 
 /**
@@ -169,8 +176,8 @@ function commandLine({ program, args }) {
  */
 function told(failure, settling) {
   if (failure.kind === "program") {
-    const { program, machine } = failure.invocation;
-    const where = machine === null ? "on this computer" : `on ${machine}`;
+    const { program, machine, account } = failure.invocation;
+    const where = `${machine === null ? "on this computer" : `on ${machine}`}${account === undefined ? "" : ` as ${account}`}`;
     const command = commandLine(failure.invocation);
     const { outcome } = failure;
     if (outcome.kind === "exited") {

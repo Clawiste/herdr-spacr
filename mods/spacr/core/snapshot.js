@@ -25,7 +25,7 @@ import { isRecord } from "./config.js";
  * @property {string[]} folders  The repo's checkouts: a space in any of them opens on this snapshot.
  */
 
-const VERSION = 3;
+const VERSION = 4;
 const KEPT_REPOS = 20;
 // A stored value may be 1 MiB at most; a repo with thousands of branches or pull requests keeps its newest.
 const KEPT_BRANCHES = 200;
@@ -88,13 +88,14 @@ function isPulls(value) {
       isRecord(off) &&
       (off["reason"] === "not-github" ||
         (off["reason"] === "missing" && isTextOrNull(off["machine"])) ||
-        (off["reason"] === "signed-out" && isTextOrNull(off["machine"]) && typeof off["code"] === "number"))
+        (off["reason"] === "signed-out" && isTextOrNull(off["machine"]) && (typeof off["code"] === "number" || off["code"] === null)))
     );
   }
   const { lists } = value;
   return (
     value["status"] === "on" &&
     isTextOrNull(value["via"]) &&
+    isTextOrNull(value["account"]) &&
     isRecord(lists) &&
     ["mine", "review", "all"].every((scope) => {
       const list = lists[scope];

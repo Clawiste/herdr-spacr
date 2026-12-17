@@ -181,13 +181,13 @@ export default class Spacr extends View {
           break;
         case "fetch":
           this.startReading(cx, generation, async (host, send) => {
-            const fetched = await fetchRemotes(host, effect.repo);
+            const fetched = await fetchRemotes(host, effect.repo, effect.account);
             send(fetched.ok ? { kind: "fetched" } : { kind: "fetch-failed", failure: fetched.error });
           });
           break;
         case "pulls":
           this.startReading(cx, generation, async (host, send) => {
-            const pulls = await loadPulls(host, effect.github, effect.machine, effect.limit);
+            const pulls = await loadPulls(host, effect.github, effect.machine, effect.limit, effect.remembered);
             send(pulls.ok ? { kind: "pulls", pulls: pulls.value } : { kind: "pulls-failed", failure: pulls.error });
           });
           break;

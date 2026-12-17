@@ -10,6 +10,7 @@ import {
   parseCommits,
   parseWorktrees,
 } from "../core/git.js";
+import { signInAs } from "../core/github.js";
 import { ok } from "../core/result.js";
 import { git, succeeded } from "./host.js";
 import { readPullDetails, readRemoteConfig } from "./pulls.js";
@@ -32,8 +33,8 @@ const BRANCH_COMMITS = 10;
  * @typedef {{ kind: "checkout", path: string }
  *   | { kind: "branch", ref: string }
  *   | { kind: "new", branch: string }
- *   | { kind: "pull", number: number, github: import("../core/github.js").GitHubRepo, via: string | null }} DetailsOf
- *   `via`: the machine gh runs on.
+ *   | { kind: "pull", number: number, github: import("../core/github.js").GitHubRepo, via: string | null, account: string | null }} DetailsOf
+ *   `via`: the machine gh runs on. `account`: the account it runs as; null for its active one.
  */
 
 /**
@@ -93,9 +94,12 @@ export async function loadRepo(host, folder, machine) {
  *
  * @param {import("./host.js").FlowHost} host
  * @param {import("../core/git.js").Repo} repo
+ * @param {string | null} account  The GitHub account git signs in to https://github.com as; null to sign in as git would.
  */
-export function fetchRemotes(host, repo) {
-  return git(host, repo, repo.main, ["fetch", "--all", "--prune"], FETCH_TIMEOUT_MS);
+export function fetchRemotes(host, repo, account) {
+  const { github } = repo;
+  const signIn = github !== null && Object.keys(github.remotes).some((remote) => signInAs(account, github.remotes, remote) !== null);
+  return git(host, repo, repo.main, ["fetch", "--all", "--prune"], FETCH_TIMEOUT_MS, signIn ? account : null);
 }
 
 /**
@@ -122,7 +126,7 @@ export async function readDetails(host, engine, repo, of) {
     return ok({ kind: "planned", path: path.ok ? path.value : null });
   }
   if (of.kind === "pull") {
-    const pull = await readPullDetails(host, of.github, of.via, of.number);
+    const pull = await readPullDetails(host, of.github, of.via, of.account, of.number);
     return pull.ok ? ok({ kind: "pull", ...pull.value }) : pull;
   }
   const [cwd, ref, count] = of.kind === "checkout" ? [of.path, "HEAD", SPACE_COMMITS] : [repo.main, of.ref, BRANCH_COMMITS];

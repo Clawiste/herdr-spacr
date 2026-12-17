@@ -9,7 +9,8 @@ import { fail, ok } from "./result.js";
  * @typedef {object} PullPlan
  * @property {string} branch  The local branch.
  * @property {boolean} exists  The local branch is there already, following the pull request.
- * @property {string[]} fetch  The arguments of the `git fetch` that brings its commits.
+ * @property {["fetch", string, string, "--no-tags"]} fetch  The arguments of the `git fetch` that brings its commits: the remote
+ *   second, then what is fetched into what.
  * @property {string | null} start  The remote-tracking ref the fetch fills, which the branch is made from or moved to; null when the fetch brings the commits into the branch itself.
  * @property {import("./github.js").Tracking & { fork: boolean }} tracking  What the branch follows; `fork`: it is pushed to the fork too.
  */
@@ -46,6 +47,7 @@ export function planPull(pull, github, defaultBranch, local) {
       if (problem !== null) {
         return fail({ kind: "bad-branch-name", name: branch, problem });
       }
+      /** @type {PullPlan["fetch"]} */
       const fetch =
         start === null
           ? ["fetch", github.remote, `refs/pull/${String(pull.number)}/head:refs/heads/${branch}`, "--no-tags"]

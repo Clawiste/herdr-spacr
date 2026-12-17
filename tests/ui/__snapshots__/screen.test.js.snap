@@ -5792,7 +5792,7 @@ exports[`at the default width the pull requests sheet says why they are off, wha
           div flex_none text_color("#muted")
             div text_size(11) text_color("#dim")
               "Checked"
-            "gh auth status --hostname github.com (could not start, on nas)"
+            "gh auth status --hostname github.com --json hosts (could not start, on nas)"
           h_flex flex_none gap(8) items_end
             div flex_none text_color("#muted") flex_1 min_w(0)
               div text_size(11) text_color("#dim")
@@ -18474,7 +18474,7 @@ exports[`at the narrow width the pull requests sheet says why they are off, what
           div flex_none text_color("#muted")
             div text_size(11) text_color("#dim")
               "Checked"
-            "gh auth status --hostname github.com (could not start, on nas)"
+            "gh auth status --hostname github.com --json hosts (could not start, on nas)"
           h_flex flex_none gap(8) items_end
             div flex_none text_color("#muted") flex_1 min_w(0)
               div text_size(11) text_color("#dim")

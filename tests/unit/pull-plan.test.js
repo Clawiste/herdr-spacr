@@ -68,6 +68,7 @@ test("a fork whose head branch is the repo's default branch gets <owner>/<head b
 });
 
 test("a fork the clone has a remote for: its head branch is fetched from that remote and followed by name, as gh does", () => {
+  /** @type {import("../../mods/spacr/core/pull-plan.js").PullPlan} */
   const plan = {
     branch: "offline",
     exists: false,

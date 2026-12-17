@@ -1,3 +1,4 @@
+import { fetchAccount } from "../core/github.js";
 import { baseView, defaultScope, highlightedChild, homeView, layoutsView, moveHighlight, nameCheck, primaryAction } from "../core/home.js";
 import { DIALOG_ONLY } from "../core/keys.js";
 import { spaceValues } from "../core/layout-plan.js";
@@ -164,6 +165,8 @@ const MOVES = ["up", "down", "page_up", "page_down", "first", "last", "section_n
  * @property {number | null} pullsAt  When pull requests were last asked for, whether or not that worked.
  * @property {boolean} pullsAnswered  Whether gh has answered since the list was opened, switched to or refreshed. Until it has,
  *   a branch row waits under Branches only while highlighted: the first answer may move the others to Pull requests.
+ * @property {boolean} accountDropped  The account the pull requests were read as is not to be reused: the person refreshed,
+ *   or gh, or a space's download, failed as it. The next read chooses one again.
  * @property {Sheet | null} sheet
  * @property {Page | null} page
  * @property {Progress | null} progress  Set while a space is being created or removed.
@@ -182,6 +185,7 @@ const MOVES = ["up", "down", "page_up", "page_down", "first", "last", "section_n
  * @property {number | null} reading  Since when the repo is being read.
  * @property {boolean} fetching
  * @property {number | null} fetchedAt
+ * @property {string | null} fetchedAs  The account the last background fetch signed in to GitHub as; null for as git would.
  * @property {number} now
  * @property {import("../core/home.js").Foldable[]} folded  The Home sections the person folded away.
  * @property {string | null} hovered  The key of the row under the pointer.
@@ -247,8 +251,8 @@ const MOVES = ["up", "down", "page_up", "page_down", "first", "last", "section_n
  * What `main.js` does after a message.
  *
  * @typedef {{ kind: "read", folder: string, machine: string | null }
- *   | { kind: "fetch", repo: import("../core/git.js").Repo }
- *   | { kind: "pulls", github: import("../core/github.js").GitHubRepo, machine: string | null, limit: number }
+ *   | { kind: "fetch", repo: import("../core/git.js").Repo, account: string | null }
+ *   | { kind: "pulls", github: import("../core/github.js").GitHubRepo, machine: string | null, limit: number, remembered: { via: string | null, account: string } | null }
  *   | { kind: "changes", repo: import("../core/git.js").Repo, paths: string[] }
  *   | { kind: "details", repo: import("../core/git.js").Repo, key: string, of: import("../flows/load.js").DetailsOf, engine: EngineName }
  *   | { kind: "checks", repo: import("../core/git.js").Repo, checkout: import("../core/git.js").Checkout, engine: EngineName }
@@ -282,6 +286,7 @@ export const INITIAL_STATE = {
   pullsReading: false,
   pullsAt: null,
   pullsAnswered: false,
+  accountDropped: false,
   sheet: null,
   page: null,
   progress: null,
@@ -299,6 +304,7 @@ export const INITIAL_STATE = {
   reading: null,
   fetching: false,
   fetchedAt: null,
+  fetchedAs: null,
   now: 0,
   folded: [],
   hovered: null,
@@ -393,9 +399,39 @@ function readPullsIfDue(state, now) {
     pullsAt === null ||
     (pulls?.status === "off" && pulls.off.reason === "not-github") ||
     (minutes > 0 && now - pullsAt >= minutes * MINUTE_MS);
+  const remembered =
+    pulls?.status === "on" && pulls.account !== null && !state.accountDropped ? { via: pulls.via, account: pulls.account } : null;
   return due
-    ? { state: { ...state, pullsReading: true, pullsAt: now }, effects: [{ kind: "pulls", github, machine, limit }] }
+    ? {
+        state: { ...state, pullsReading: true, pullsAt: now, accountDropped: false },
+        effects: [{ kind: "pulls", github, machine, limit, remembered }],
+      }
     : { state, effects: [] };
+}
+
+/**
+ * @param {State} state  After its last background fetch failed, or after the pull requests were read.
+ * @returns {Outcome}  With the repo fetched again when that fetch failed and the pull requests have since brought an
+ *   account it did not sign in as.
+ */
+function fetchAgain(state) {
+  const { banner } = state;
+  if (!canChange(state) || state.fetching || state.progress !== null || banner?.kind !== "background" || banner.step !== "fetch") {
+    return { state, effects: [] };
+  }
+  const { repo } = state.source;
+  const account = fetchAccount(state.pulls, repo.machine);
+  return account === null || account === state.fetchedAs
+    ? { state, effects: [] }
+    : { state: { ...state, fetching: true, fetchedAs: account }, effects: [{ kind: "fetch", repo, account }] };
+}
+
+/**
+ * @param {import("../flows/host.js").Failure} failure
+ * @returns {boolean}  Whether a program spacr ran as a GitHub account failed.
+ */
+function failedAsAccount(failure) {
+  return (failure.kind === "program" || failure.kind === "unreadable-output") && failure.invocation.account !== undefined;
 }
 
 /**
@@ -1256,7 +1292,8 @@ function runCommand(state, command, live, now) {
       if (command !== "confirm" || state.source.status !== "ready") {
         return { state, effects: [] };
       }
-      const { action } = nameCheck(state.source.repo, live, sheet.name, sheet.base);
+      const { repo } = state.source;
+      const { action } = nameCheck(repo, live, sheet.name, sheet.base, fetchAccount(state.pulls, repo.machine));
       if (action?.kind === "go") {
         return { state, effects: [{ kind: "go", space: action.space }] };
       }
@@ -1316,13 +1353,26 @@ function runCommand(state, command, live, now) {
     }
     case "remove":
       return row?.kind === "checkout" ? askRemove(state, live, row.path) : { state: { ...state, note: "Not a space" }, effects: [] };
-    case "refresh":
-      return state.source.status === "ready" && !state.fetching
-        ? {
-            state: { ...state, fetching: true, kept: NOTHING_KEPT, pullsAt: null, pullsAnswered: false, details: {} },
-            effects: [{ kind: "fetch", repo: state.source.repo }],
-          }
-        : { state, effects: [] };
+    case "refresh": {
+      if (state.source.status !== "ready" || state.fetching) {
+        return { state, effects: [] };
+      }
+      const { repo } = state.source;
+      const account = fetchAccount(state.pulls, repo.machine);
+      return {
+        state: {
+          ...state,
+          fetching: true,
+          fetchedAs: account,
+          kept: NOTHING_KEPT,
+          pullsAt: null,
+          pullsAnswered: false,
+          accountDropped: true,
+          details: {},
+        },
+        effects: [{ kind: "fetch", repo, account }],
+      };
+    }
     case "scope_next":
     case "scope_prev": {
       if (state.pulls?.status === "off") {
@@ -1494,14 +1544,15 @@ function apply(state, message, live, now) {
         ...(repo.github === null ? { pulls: { status: "off", off: { reason: "not-github" }, readAt: now }, pullsReading: false } : {}),
       };
       const due = fetchDue(ready, now);
-      const pulls = readPullsIfDue({ ...ready, fetching: due || ready.fetching }, now);
+      const account = fetchAccount(ready.pulls, repo.machine);
+      const pulls = readPullsIfDue({ ...ready, fetching: due || ready.fetching, fetchedAs: due ? account : ready.fetchedAs }, now);
       /** @type {Effect[]} */
       const effects = [
         { kind: "changes", repo, paths: repo.checkouts.filter((checkout) => !checkout.missing).map((checkout) => checkout.path) },
         ...saving(ready),
       ];
       if (due) {
-        effects.push({ kind: "fetch", repo });
+        effects.push({ kind: "fetch", repo, account });
       }
       const scans = scanning(pulls.state);
       /** @type {Outcome} */
@@ -1534,8 +1585,8 @@ function apply(state, message, live, now) {
         live,
         now,
       );
-    case "fetch-failed":
-      return readPullsIfDue(
+    case "fetch-failed": {
+      const pulls = readPullsIfDue(
         {
           ...state,
           fetching: false,
@@ -1544,6 +1595,9 @@ function apply(state, message, live, now) {
         },
         now,
       );
+      const again = fetchAgain(pulls.state);
+      return { state: again.state, effects: [...pulls.effects, ...again.effects] };
+    }
     case "pulls": {
       const pulls = { ...message.pulls, readAt: now };
       const before = homeOf(state, live);
@@ -1564,13 +1618,15 @@ function apply(state, message, live, now) {
         highlight: state.highlight ?? before.highlighted?.key ?? null,
         banner: state.banner?.kind === "background" && state.banner.step === "pulls" ? null : state.banner,
       };
-      return { state: next, effects: [...saving(next), ...revealingHome(next, live)] };
+      const again = fetchAgain(next);
+      return { state: again.state, effects: [...saving(next), ...revealingHome(next, live), ...again.effects] };
     }
     case "pulls-failed":
       return {
         state: {
           ...state,
           pullsReading: false,
+          accountDropped: state.accountDropped || failedAsAccount(message.failure),
           banner: machineBanner(message.failure) ?? { kind: "background", step: "pulls", failure: message.failure },
         },
         effects: [],
@@ -1579,6 +1635,7 @@ function apply(state, message, live, now) {
       return {
         state: {
           ...state,
+          accountDropped: state.accountDropped || failedAsAccount(message.failure),
           banner: machineBanner(message.failure) ?? state.banner ?? { kind: "background", step: "read", failure: message.failure },
         },
         effects: [],
@@ -1738,7 +1795,18 @@ function apply(state, message, live, now) {
       const made = message.kind === "create-failed" ? message.error.made : null;
       const left =
         message.kind === "remove-failed" && message.error.done.includes("remove") ? withoutRemoved(state, state.progress?.again) : state;
-      return read(failed({ ...left, progress: null }, stoppedAt, done, failure, again, made), live, now);
+      return read(
+        failed(
+          { ...left, progress: null, accountDropped: left.accountDropped || failedAsAccount(failure) },
+          stoppedAt,
+          done,
+          failure,
+          again,
+          made,
+        ),
+        live,
+        now,
+      );
     }
     case "removed":
       return read({ ...withoutRemoved(state, state.progress?.again), progress: null }, live, now);
@@ -1778,8 +1846,12 @@ function apply(state, message, live, now) {
         return { state, effects: [] };
       }
       const pulls = readPullsIfDue(state, now);
+      const account = state.source.status === "ready" ? fetchAccount(state.pulls, state.source.repo.machine) : null;
       return fetchDue(pulls.state, now) && state.source.status === "ready"
-        ? { state: { ...pulls.state, fetching: true }, effects: [...pulls.effects, { kind: "fetch", repo: state.source.repo }] }
+        ? {
+            state: { ...pulls.state, fetching: true, fetchedAs: account },
+            effects: [...pulls.effects, { kind: "fetch", repo: state.source.repo, account }],
+          }
         : pulls;
     }
   }
@@ -1824,7 +1896,8 @@ function detailsWanted(state, live, now) {
       return null;
     }
     const branch = state.sheet.name.trim();
-    const free = nameCheck(state.source.repo, live, branch, state.sheet.base).state === "free";
+    const { repo } = state.source;
+    const free = nameCheck(repo, live, branch, state.sheet.base, fetchAccount(state.pulls, repo.machine)).state === "free";
     return free && !(`new:${branch}` in state.details) ? { key: `new:${branch}`, of: { kind: "new", branch } } : null;
   }
   if (!previewShown(state) || state.sheet !== null) {
@@ -1843,7 +1916,7 @@ function detailsWanted(state, live, now) {
     case "new":
       return row.name === "" || row.problem !== null || typing ? null : { key, of: { kind: "new", branch: row.name } };
     case "pull":
-      return { key, of: { kind: "pull", number: row.pull.number, github: row.github, via: row.via } };
+      return { key, of: { kind: "pull", number: row.pull.number, github: row.github, via: row.via, account: row.account } };
     case "pulls-off":
     case "pulls-none":
     case "more":

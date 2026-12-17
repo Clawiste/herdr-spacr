@@ -1,6 +1,7 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { age } from "../core/age.js";
+import { fetchAccount } from "../core/github.js";
 import { nameCheck, primaryAction } from "../core/home.js";
 import { planLayout } from "../core/layout-plan.js";
 import {
@@ -441,7 +442,7 @@ export function screen({
   } else if (ready !== null) {
     card = newBranchSheet({
       sheet,
-      check: nameCheck(ready.repo, live, sheet.name, sheet.base),
+      check: nameCheck(ready.repo, live, sheet.name, sheet.base, fetchAccount(state.pulls, ready.repo.machine)),
       details: state.details[`new:${sheet.name.trim()}`] ?? null,
       input: inputs.name,
       palette,
@@ -458,6 +459,9 @@ export function screen({
   }
 
   const newBranch = sheet?.kind === "new-branch" && sheet.name.trim() !== "" ? sheet.name.trim() : "the new branch";
+  const on = state.pulls?.status === "on" ? state.pulls : null;
+  const via = ready !== null && ready.repo.machine !== null && on?.via === null ? " via this computer" : "";
+  const as = on === null || on.account === null ? "" : ` as ${on.account}`;
   return dialogFrame({
     page:
       onPage === null
@@ -469,10 +473,7 @@ export function screen({
             : `Layout for ${target?.kind === "create" ? target.wanted.title : newBranch}`,
     repo: ready?.repo.name ?? null,
     machine: ready?.repo.machine ?? null,
-    remark:
-      ready !== null && ready.repo.machine !== null && state.pulls?.status === "on" && state.pulls.via === null
-        ? "pull requests via this computer"
-        : null,
+    remark: via === "" && as === "" ? null : `pull requests${via}${as}`,
     freshness: onPage === null ? freshnessOf(state) : null,
     banner:
       state.banner !== null

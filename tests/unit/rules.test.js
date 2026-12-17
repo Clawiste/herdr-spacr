@@ -73,15 +73,21 @@ test("a space is matched as a pull request when it is one or its branch holds on
     base: "main",
   };
   const github = { owner: "o", name: "ai-rss", remote: "origin", ssh: false, remotes: {} };
-  expect(ruleFacts({ kind: "pull", number: 7, github, via: null }, pull, repo)).toEqual({
+  expect(ruleFacts({ kind: "pull", number: 7, github, via: null, account: null }, pull, repo)).toEqual({
     source: "pr",
     repo: "ai-rss",
     branch: "feat/paging",
     machine: "nas",
   });
-  expect(ruleFacts({ kind: "pull", number: 7, github, via: null }, null, repo)).toMatchObject({ source: "pr", branch: null });
+  expect(ruleFacts({ kind: "pull", number: 7, github, via: null, account: null }, null, repo)).toMatchObject({
+    source: "pr",
+    branch: null,
+  });
   expect(ruleFacts({ kind: "checkout", path: "/w/7", branch: "pr-7" }, pull, repo)).toMatchObject({ source: "pr", branch: "feat/paging" });
-  expect(ruleFacts({ kind: "remote", remote: "origin", branch: "x" }, null, repo)).toMatchObject({ source: "branch", branch: "x" });
+  expect(ruleFacts({ kind: "remote", remote: "origin", branch: "x", account: null }, null, repo)).toMatchObject({
+    source: "branch",
+    branch: "x",
+  });
   expect(ruleFacts({ kind: "new", branch: "topic", base: "main" }, null, repo)).toMatchObject({ source: "new", branch: "topic" });
 });
 

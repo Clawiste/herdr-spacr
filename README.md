@@ -438,6 +438,8 @@ Also:
   login shell. fish needs version 3.0 or later, for `&&`. Spacr's tests ran with zsh and bash 3.2; fish and bash 4 or later
   were not tried.
 - A `cwd` must stay inside the checkout: `..`, `/` and `~` are refused. A symlink inside the checkout can still lead out of it.
+- Spacr never stores, shows or logs a GitHub key. gh hands it over inside the one command that needs it, on the machine where
+  that command runs.
 
 ## Engines: git and Worktrunk
 
@@ -489,8 +491,18 @@ Pull requests need the GitHub CLI, `gh`, signed in to github.com. Spacr uses `gh
 there, or not signed in, spacr uses `gh` on this computer, and the header says "pull requests via this computer". All git work
 stays on the repo's machine.
 
-The list has three scopes: your own, those waiting for your review, and all. `cmd-g` changes it. A pull request from a fork is
-checked out the way `gh pr checkout` leaves it: pulling works, and pushing works when the fork lets maintainers push.
+The list has three scopes: the account's own, those waiting for its review, and all. `cmd-g` changes it. A pull request from a
+fork is checked out the way `gh pr checkout` leaves it: pulling works, and pushing works when the fork lets maintainers push.
+
+When `gh` is signed in to several accounts of github.com, spacr reads the pull requests as the one with the most access to the
+repo. Of accounts with the same access, it takes the one that owns a remote of the repo, else gh's active one. It asks GitHub
+and remembers the account for the repo (a new space's first look asks again), and the header says "pull requests as lee".
+Refresh (`cmd-shift-r`) chooses again. gh's active account only breaks a tie that no account owning a remote breaks, so
+`gh auth switch` and a refresh change the pick only then; in this release nothing else changes it. Downloads for the repo over
+https from github.com sign in as the same account: for that one command spacr lets git ask only `gh`, which hands over the
+account's key inside it. Nothing is stored, and your git settings, keychain and gh's active account are untouched. ssh remotes
+and other hosts sign in as before. Choosing an account needs gh 2.81 or later; an older gh, or a key in `GH_TOKEN` or
+`GITHUB_TOKEN`, runs as its active account everywhere, as with one account.
 
 Pull requests are off, with the reason and the fix, when:
 
@@ -522,7 +534,8 @@ Spacr keeps no database. Herdr and git say which spaces and checkouts exist. Spa
 | Your approvals of repo files                              | `~/.config/herdr-app/spacr/approvals.json`                     |
 | What the dialog last saw of each repo, to draw it at once | Herdr's storage for the mod, `~/.config/herdr-app/data/spacr/` |
 
-The saved lists are a cache: deleting them costs one slower first look. The dialog's first frame is drawn from them and from
+The saved list also remembers which GitHub account read the pull requests, never its key. The saved lists are a cache:
+deleting them costs one slower first look. The dialog's first frame is drawn from them and from
 what Herdr already knows, before spacr runs any program or reads any file; the rest fills in as it arrives.
 
 ## Troubleshooting
@@ -560,7 +573,16 @@ Limits of this release:
 - GitHub only: no other forge. macOS and Linux only; no Windows, also not as another machine.
 - Panes split evenly; sizes cannot be set. Panes have no environment variables of their own.
 - On Linux the hint line still draws macOS key symbols, such as `⌘`. Spacr was not tried on Linux.
-- The saved lists are a cache in format 3. A cache from an older spacr is dropped and read again.
+- The saved lists are a cache in format 4. A cache from an older spacr is dropped and read again.
+- Choosing a GitHub account needs gh 2.81 or later, and spacr's downloads sign in as it through git's own sign-in, with gh as
+  its only helper. Your own git commands in a space, such as `git pull`, sign in however your git is set up. A remote written
+  as ssh but rewritten to https by `insteadOf` signs in as before, and so does git on a machine whose pull requests are read
+  via this computer.
+- The background fetch (`git fetch --all`) signs in to every https remote on github.com as the chosen account. A remote only
+  another of your accounts can see, such as a private fork of your own, then fails to fetch, and the banner says so on every
+  fetch.
+- With a gh older than 2.81, each read of the pull requests starts one extra `gh auth status`, which fails at once, before the
+  one spacr has always run.
 - Spacr runs nothing once its dialog is closed. If you close it while a space is being made, the half-made checkout shows up
   as a normal row next time, ready to open.
 

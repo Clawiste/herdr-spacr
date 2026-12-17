@@ -14,7 +14,7 @@ import { readRemoveChecks, removeSpace } from "../../mods/spacr/flows/remove.js"
 import { findRepos, repoOfFolder } from "../../mods/spacr/flows/repos.js";
 import { worktrunkEngine } from "../../mods/spacr/flows/worktrunk-engine.js";
 import { FakeHost } from "../support/fake-host.js";
-import { checkRun, writeGhAnswers } from "../support/gh.js";
+import { STAND_IN_GH, checkRun, writeGhAnswers } from "../support/gh.js";
 
 const LAYOUT = JSON.stringify({
   layouts: {
@@ -99,7 +99,7 @@ async function git(cwd, ...args) {
     ["git", "-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "protocol.file.allow=always", ...args],
     {
       cwd,
-      env: { ...Bun.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null" },
+      env: { ...Bun.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" },
       stdout: "pipe",
       stderr: "pipe",
     },
@@ -195,6 +195,7 @@ function ownHome() {
     WORKTRUNK_SYSTEM_CONFIG_PATH: join(home, "worktrunk-system.toml"),
     GIT_CONFIG_GLOBAL: "/dev/null",
     GIT_CONFIG_SYSTEM: "/dev/null",
+    GIT_CONFIG_NOSYSTEM: "1",
   };
 }
 
@@ -312,10 +313,10 @@ describe("reading", () => {
     const host = fakeApp().flowHost();
     await git(origin, "branch", "late", "main");
     expect((await repo(clone)).branches.map(({ name }) => name)).toEqual(["main"]);
-    expect(await fetchRemotes(host, await repo(clone))).toMatchObject({ ok: true });
+    expect(await fetchRemotes(host, await repo(clone), null)).toMatchObject({ ok: true });
     expect((await repo(clone)).branches).toMatchObject([{ name: "main" }, { name: "late", remote: "origin" }]);
     await git(origin, "branch", "--delete", "late");
-    expect(await fetchRemotes(host, await repo(clone))).toMatchObject({ ok: true });
+    expect(await fetchRemotes(host, await repo(clone), null)).toMatchObject({ ok: true });
     expect((await repo(clone)).branches.map(({ name }) => name)).toEqual(["main"]);
   });
 
@@ -396,7 +397,7 @@ describe.each(ENGINES)("creating a space with the $name engine", ({ name, engine
     const app = fakeApp();
     /** @type {string[]} */
     const steps = [];
-    const request = asked(await repo(), { kind: "remote", remote: "origin", branch: "far" });
+    const request = asked(await repo(), { kind: "remote", remote: "origin", branch: "far", account: null });
     expect(await createSpace(app.flowHost(), engine, request, (step) => steps.push(step), NEVER)).toEqual({ ok: true, value: null });
     const checkout = checkoutOf(main, "far");
     expect(steps).toEqual(["plan", "prepare", "checkout", "space", "layout", "show"]);
@@ -491,7 +492,7 @@ describe.each(ENGINES)("creating a space with the $name engine", ({ name, engine
         ok: false,
         error: { step: "plan", done: [], failure: { kind: "option-like-branch", name: "-y", remote: null }, made: null },
       });
-      const remoteOnly = asked(await repo(), { kind: "remote", remote: "origin", branch: "-y" });
+      const remoteOnly = asked(await repo(), { kind: "remote", remote: "origin", branch: "-y", account: null });
       expect(await createSpace(app.flowHost(), engine, remoteOnly, QUIET, NEVER)).toMatchObject({
         ok: false,
         error: { step: "plan", done: [], failure: { kind: "option-like-branch", name: "-y", remote: "origin" }, made: null },
@@ -863,7 +864,7 @@ describe.each(ENGINES)("layouts and the repo's file with the $name engine", ({ n
 });
 
 describe.each(ENGINES)("pull requests with the $name engine", ({ name, engine, checkoutOf }) => {
-  const ISOLATED = { GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null", GIT_ALLOW_PROTOCOL: "file" };
+  const ISOLATED = { GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_ALLOW_PROTOCOL: "file" };
   /** What a machine without gh sees: a PATH of a folder with only git and sh in it, made in beforeAll. */
   const WITHOUT_GH = { ...ISOLATED, PATH: "" };
   const GITHUB = { owner: "acme", name: "app", remote: "origin", ssh: false, remotes: { origin: "https://github.com/acme/app.git" } };
@@ -920,6 +921,8 @@ describe.each(ENGINES)("pull requests with the $name engine", ({ name, engine, c
   /** @type {string} */
   let leeClone;
   /** @type {string} */
+  let sshClone;
+  /** @type {string} */
   let signedIn;
   /** @type {string} */
   let signedOut;
@@ -927,6 +930,14 @@ describe.each(ENGINES)("pull requests with the $name engine", ({ name, engine, c
   let later;
   /** @type {string} */
   let lee;
+  /**
+   * What gh answers with several accounts of github.com: `two`, lee active and kim with more access; `tied`, both able to
+   * read it and kim active; `gone`, kim signed out and ana with the most access; `blind`, neither able to see the repo;
+   * `tokenless`, kim's token not to be had; `old`, a gh before 2.81; `environment`, lee's token from GH_TOKEN.
+   *
+   * @type {Record<"two" | "tied" | "gone" | "blind" | "tokenless" | "old" | "environment", string>}
+   */
+  let accounts;
 
   /**
    * Stands in for GitHub: `acme/app` with a branch of its own and a pull
@@ -975,6 +986,9 @@ describe.each(ENGINES)("pull requests with the $name engine", ({ name, engine, c
     await git(leeClone, "config", insteadOf, "https://github.com/");
     await git(leeClone, "remote", "add", "upstream", "https://github.com/acme/app.git");
     await git(leeClone, "branch", "--quiet", "--track", "feat/mine", "origin/feat/mine");
+    sshClone = join(top, "gh-ssh");
+    await git(top, "-c", `${insteadOf}=git@github.com:`, "clone", "--quiet", "git@github.com:acme/app.git", sshClone);
+    await git(sshClone, "config", insteadOf, "git@github.com:");
 
     const bin = join(top, "no-gh");
     await mkdir(bin);
@@ -996,6 +1010,44 @@ describe.each(ENGINES)("pull requests with the $name engine", ({ name, engine, c
     writeGhAnswers(signedOut, { signedIn: false, base: GITHUB, samples: SAMPLES });
     writeGhAnswers(later, { signedIn: true, base: GITHUB, samples: LATER });
     writeGhAnswers(lee, { signedIn: true, base: GITHUB, samples: LEE });
+    const two = {
+      signedIn: true,
+      base: GITHUB,
+      samples: [
+        ...SAMPLES,
+        { number: 13, title: "As kim", head: "feat/as-kim" },
+        { number: 14, title: "Via this computer", head: "feat/via-here" },
+      ],
+      accounts: ["lee success true keyring", "kim success false keyring"],
+    };
+    accounts = {
+      two: join(top, "gh-two"),
+      tied: join(top, "gh-tied"),
+      gone: join(top, "gh-gone"),
+      blind: join(top, "gh-blind"),
+      tokenless: join(top, "gh-tokenless"),
+      old: join(top, "gh-old"),
+      environment: join(top, "gh-environment"),
+    };
+    writeGhAnswers(accounts.two, { ...two, permissions: { lee: "READ", kim: "WRITE" }, mine: { kim: [8] } });
+    writeGhAnswers(accounts.tied, {
+      ...two,
+      accounts: ["lee success false keyring", "kim success true keyring"],
+      permissions: { lee: "READ", kim: "READ" },
+    });
+    writeGhAnswers(accounts.gone, {
+      ...two,
+      accounts: ["lee success true keyring", "kim error false keyring", "ana success false keyring"],
+      permissions: { lee: "READ", ana: "WRITE" },
+    });
+    writeGhAnswers(accounts.blind, two);
+    writeGhAnswers(accounts.tokenless, { ...two, permissions: { lee: "READ", kim: "WRITE" }, tokenless: ["kim"] });
+    writeGhAnswers(accounts.old, { ...two, permissions: { lee: "READ", kim: "WRITE" }, old: true });
+    writeGhAnswers(accounts.environment, {
+      ...two,
+      accounts: ["lee success true GH_TOKEN", "kim success false keyring"],
+      permissions: { lee: "READ", kim: "WRITE" },
+    });
   });
 
   /**
@@ -1043,7 +1095,7 @@ describe.each(ENGINES)("pull requests with the $name engine", ({ name, engine, c
    */
   async function createTwice(number) {
     const app = onGitHub();
-    const source = /** @type {const} */ ({ kind: "pull", number, github: GITHUB, via: null });
+    const source = /** @type {const} */ ({ kind: "pull", number, github: GITHUB, via: null, account: null });
     /** @type {string[]} */
     const steps = [];
     const created = await createSpace(app.flowHost(), engine, asked(await ghRepo(app), source), (step) => steps.push(step), NEVER);
@@ -1087,7 +1139,7 @@ describe.each(ENGINES)("pull requests with the $name engine", ({ name, engine, c
    * @param {{ folder?: string, github?: import("../../mods/spacr/core/github.js").GitHubRepo, steps?: string[] }} [options]
    */
   async function createPull(app, number, { folder = clone, github = GITHUB, steps = [] } = {}) {
-    const source = /** @type {const} */ ({ kind: "pull", number, github, via: null });
+    const source = /** @type {const} */ ({ kind: "pull", number, github, via: null, account: null });
     return createSpace(app.flowHost(), engine, asked(await ghRepo(app, null, folder), source), (step) => steps.push(step), NEVER);
   }
 
@@ -1103,7 +1155,7 @@ describe.each(ENGINES)("pull requests with the $name engine", ({ name, engine, c
 
   test("the pull requests of every scope are read with the GitHub CLI on the repo's machine, newest first, as far as the limit", async () => {
     const app = onGitHub();
-    expect(await loadPulls(app.flowHost(), GITHUB, null, 100)).toMatchObject({
+    expect(await loadPulls(app.flowHost(), GITHUB, null, 100, null)).toMatchObject({
       ok: true,
       value: {
         status: "on",
@@ -1118,41 +1170,41 @@ describe.each(ENGINES)("pull requests with the $name engine", ({ name, engine, c
       },
     });
     expect(app.programs.filter(([program]) => program === "gh").map((args) => args.join(" ").replace(LIST_FIELDS, "…"))).toEqual([
-      "gh auth status --hostname github.com",
+      "gh auth status --hostname github.com --json hosts",
       "gh pr list -R acme/app --state open --limit 100 --author @me --json …",
       "gh pr list -R acme/app --state open --limit 100 --search review-requested:@me --json …",
       "gh pr list -R acme/app --state open --limit 100 --json …",
     ]);
-    expect(await loadPulls(onGitHub().flowHost(), GITHUB, null, 4)).toMatchObject({
+    expect(await loadPulls(onGitHub().flowHost(), GITHUB, null, 4, null)).toMatchObject({
       value: { lists: { all: { full: true }, mine: { full: false } } },
     });
   });
 
   test("with the GitHub CLI missing or signed out, pull requests are off and say where", async () => {
-    expect(await loadPulls(onGitHub({}, WITHOUT_GH).flowHost(), GITHUB, null, 100)).toEqual({
+    expect(await loadPulls(onGitHub({}, WITHOUT_GH).flowHost(), GITHUB, null, 100, null)).toEqual({
       ok: true,
       value: { status: "off", off: { reason: "missing", machine: null } },
     });
     const out = onGitHub({}, { ...ISOLATED, SPACR_GH_FIXTURES: signedOut });
-    expect(await loadPulls(out.flowHost(), GITHUB, null, 100)).toEqual({
+    expect(await loadPulls(out.flowHost(), GITHUB, null, 100, null)).toEqual({
       ok: true,
-      value: { status: "off", off: { reason: "signed-out", machine: null, code: 1 } },
+      value: { status: "off", off: { reason: "signed-out", machine: null, code: null } },
     });
     expect(out.programs.filter(([program]) => program === "gh")).toHaveLength(1);
   });
 
   test("a repo on a machine whose GitHub CLI cannot be used reads them with this computer's, and is off only when neither can", async () => {
-    expect(await loadPulls(onGitHub({ nas: WITHOUT_GH }).flowHost(), GITHUB, "nas", 100)).toMatchObject({
+    expect(await loadPulls(onGitHub({ nas: WITHOUT_GH }).flowHost(), GITHUB, "nas", 100, null)).toMatchObject({
       ok: true,
       value: { status: "on", via: null, lists: { all: { numbers: [9, 8, 7, 6] } } },
     });
     const there = { ...ISOLATED, SPACR_GH_FIXTURES: signedOut };
-    expect(await loadPulls(onGitHub({ nas: there }, WITHOUT_GH).flowHost(), GITHUB, "nas", 100)).toEqual({
+    expect(await loadPulls(onGitHub({ nas: there }, WITHOUT_GH).flowHost(), GITHUB, "nas", 100, null)).toEqual({
       ok: true,
-      value: { status: "off", off: { reason: "signed-out", machine: "nas", code: 1 } },
+      value: { status: "off", off: { reason: "signed-out", machine: "nas", code: null } },
     });
     expect(
-      await loadPulls(onGitHub({ nas: { ...ISOLATED, SPACR_GH_FIXTURES: signedIn } }, WITHOUT_GH).flowHost(), GITHUB, "nas", 100),
+      await loadPulls(onGitHub({ nas: { ...ISOLATED, SPACR_GH_FIXTURES: signedIn } }, WITHOUT_GH).flowHost(), GITHUB, "nas", 100, null),
     ).toMatchObject({
       value: { status: "on", via: "nas" },
     });
@@ -1160,7 +1212,9 @@ describe.each(ENGINES)("pull requests with the $name engine", ({ name, engine, c
 
   test("a pull request's details are its description and checks", async () => {
     const app = onGitHub();
-    expect(await readDetails(app.flowHost(), engine, await ghRepo(app), { kind: "pull", number: 7, github: GITHUB, via: null })).toEqual({
+    expect(
+      await readDetails(app.flowHost(), engine, await ghRepo(app), { kind: "pull", number: 7, github: GITHUB, via: null, account: null }),
+    ).toEqual({
       ok: true,
       value: { kind: "pull", body: "## Why\n\nOffline.", checks: [{ name: "build", state: "passed" }] },
     });
@@ -1214,14 +1268,14 @@ describe.each(ENGINES)("pull requests with the $name engine", ({ name, engine, c
   test("on a machine whose GitHub CLI cannot be used, gh runs on this computer and the git work stays on the machine", async () => {
     const app = onGitHub({ nas: { ...WITHOUT_GH, SPACR_GH_FIXTURES: signedIn } });
     const read = await ghRepo(app, "nas");
-    const source = /** @type {const} */ ({ kind: "pull", number: 6, github: GITHUB, via: null });
+    const source = /** @type {const} */ ({ kind: "pull", number: 6, github: GITHUB, via: null, account: null });
     expect(await createSpace(app.flowHost(), engine, asked(read, source), QUIET, NEVER)).toEqual({
       ok: true,
       value: null,
     });
     expect(app.live.spaces).toMatchObject([{ folder: checkoutOf(clone, "feat-same"), machine: "nas" }]);
     const nasGh = onGitHub({ nas: { ...WITHOUT_GH, SPACR_GH_FIXTURES: signedIn } });
-    const onNas = /** @type {const} */ ({ kind: "pull", number: 6, github: GITHUB, via: "nas" });
+    const onNas = /** @type {const} */ ({ kind: "pull", number: 6, github: GITHUB, via: "nas", account: null });
     expect(await createSpace(nasGh.flowHost(), engine, asked(read, onNas), QUIET, NEVER)).toMatchObject({
       ok: false,
       error: {
@@ -1230,13 +1284,25 @@ describe.each(ENGINES)("pull requests with the $name engine", ({ name, engine, c
         failure: { kind: "program", invocation: { program: "gh", machine: "nas" }, outcome: { reason: "not-started" } },
       },
     });
+
+    await pushed("main", "via this computer", "refs/heads/feat/via-here", "refs/pull/14/head");
+    const asKim = onGitHub({ nas: { ...WITHOUT_GH, SPACR_GH_FIXTURES: accounts.two } }, { ...ISOLATED, SPACR_GH_FIXTURES: accounts.two });
+    const viaHere = /** @type {const} */ ({ kind: "pull", number: 14, github: GITHUB, via: null, account: "kim" });
+    expect(await createSpace(asKim.flowHost(), engine, asked(await ghRepo(asKim, "nas"), viaHere), QUIET, NEVER)).toEqual({
+      ok: true,
+      value: null,
+    });
+    const scripts = asKim.programs.filter(([program]) => program === "sh").map(([, , script]) => script ?? "");
+    expect(scripts.some((script) => script.endsWith('exec gh "$@"'))).toBe(true);
+    expect(scripts.some((script) => script.endsWith('exec git "$@"'))).toBe(false);
+    expect(asKim.programs.some(([program, ...args]) => program === "git" && args[0] === "fetch")).toBe(true);
   });
 
   test("a pull request gh does not know stops before git is asked for anything", async () => {
     const app = onGitHub();
     const read = await ghRepo(app);
     app.programs.length = 0;
-    const source = /** @type {const} */ ({ kind: "pull", number: 99, github: GITHUB, via: null });
+    const source = /** @type {const} */ ({ kind: "pull", number: 99, github: GITHUB, via: null, account: null });
     expect(await createSpace(app.flowHost(), engine, asked(read, source), QUIET, NEVER)).toMatchObject({
       ok: false,
       error: { step: "plan", done: [], failure: { kind: "program", invocation: { program: "gh" }, outcome: { kind: "exited", code: 1 } } },
@@ -1255,7 +1321,7 @@ describe.each(ENGINES)("pull requests with the $name engine", ({ name, engine, c
       const app = onGitHub({}, { ...ISOLATED, SPACR_GH_FIXTURES: later });
       const read = await ghRepo(app);
       app.programs.length = 0;
-      const source = /** @type {const} */ ({ kind: "pull", number, github: GITHUB, via: null });
+      const source = /** @type {const} */ ({ kind: "pull", number, github: GITHUB, via: null, account: null });
       expect(await createSpace(app.flowHost(), engine, asked(read, source), QUIET, NEVER)).toMatchObject({
         ok: false,
         error: { step: "plan", done: [], failure: { kind: "bad-branch-name", name: head } },
@@ -1311,7 +1377,7 @@ describe.each(ENGINES)("pull requests with the $name engine", ({ name, engine, c
     const app = onGitHub({}, { ...ISOLATED, SPACR_GH_FIXTURES: lee });
     const read = await ghRepo(app, null, leeClone);
     expect(read.github).toEqual(LEE_GITHUB);
-    const pulls = await loadPulls(app.flowHost(), LEE_GITHUB, null, 100);
+    const pulls = await loadPulls(app.flowHost(), LEE_GITHUB, null, 100, null);
     if (!pulls.ok) {
       throw new Error("The pull requests could not be read.");
     }
@@ -1331,7 +1397,10 @@ describe.each(ENGINES)("pull requests with the $name engine", ({ name, engine, c
     }).sections.flatMap((section) => section.rows);
     const mine = rows.filter((row) => row.title.includes("feat/mine") || row.title.startsWith("#5 "));
     expect(mine).toMatchObject([{ kind: "pull", title: "#5 Mine", key: "branch:feat/mine" }]);
-    expect(primaryAction(mine[0] ?? null)).toEqual({ kind: "create", source: { kind: "pull", number: 5, github: LEE_GITHUB, via: null } });
+    expect(primaryAction(mine[0] ?? null)).toEqual({
+      kind: "create",
+      source: { kind: "pull", number: 5, github: LEE_GITHUB, via: null, account: null },
+    });
 
     expect(await createPull(app, 5, { folder: leeClone, github: LEE_GITHUB })).toEqual({ ok: true, value: null });
     expect(await git(checkoutOf(leeClone, "feat-mine"), "branch", "--show-current")).toBe("feat/mine\n");
@@ -1351,6 +1420,225 @@ describe.each(ENGINES)("pull requests with the $name engine", ({ name, engine, c
     expect(await git(checkoutOf(leeClone, "feat-new"), "rev-parse", "HEAD")).toBe(
       await git(join(hub, "lee", "app.git"), "rev-parse", "refs/heads/feat/new"),
     );
+  });
+
+  describe("with several GitHub accounts", () => {
+    const TOKEN = "stand-in-token-for-";
+
+    /**
+     * @param {FakeHost} app
+     * @returns {string[]}  What it ran; a run as an account as "as <account>: <program> <args>", without how git signs in.
+     */
+    function ran(app) {
+      return app.programs.map(([program, ...args]) => {
+        if (program !== "sh" || args[0] !== "-c") {
+          return [program, ...args].join(" ").replace(LIST_FIELDS, "…");
+        }
+        const [, script = "", , account = "", ...rest] = args;
+        const named = script.endsWith('exec gh "$@"') ? ["gh", ...rest] : ["git", ...rest.slice(4)];
+        return `as ${account}: ${named.join(" ").replace(LIST_FIELDS, "…")}`;
+      });
+    }
+
+    /**
+     * @param {FakeHost} app
+     * @param {unknown} result  What the flow gave back.
+     * @param {string} fixtures  The stand-in gh's folder.
+     */
+    async function noToken(app, result, fixtures) {
+      expect(JSON.stringify(app.programs)).not.toContain(TOKEN);
+      expect(JSON.stringify(result)).not.toContain(TOKEN);
+      expect(await Bun.file(join(fixtures, "calls")).text()).not.toContain(TOKEN);
+    }
+
+    const LISTS = [
+      "gh pr list -R acme/app --state open --limit 100 --author @me --json …",
+      "gh pr list -R acme/app --state open --limit 100 --search review-requested:@me --json …",
+      "gh pr list -R acme/app --state open --limit 100 --json …",
+    ];
+
+    test("gh runs as the account with the most access to the repo, whose own pull requests are Mine", async () => {
+      const app = onGitHub({}, { ...ISOLATED, SPACR_GH_FIXTURES: accounts.two });
+      const read = await loadPulls(app.flowHost(), GITHUB, null, 100, null);
+      expect(read).toMatchObject({ ok: true, value: { status: "on", via: null, account: "kim", lists: { mine: { numbers: [8] } } } });
+      expect(ran(app)).toEqual([
+        "gh auth status --hostname github.com --json hosts",
+        "as lee: gh repo view acme/app --json viewerPermission",
+        "as kim: gh repo view acme/app --json viewerPermission",
+        ...LISTS.map((line) => `as kim: ${line}`),
+      ]);
+      await noToken(app, read, accounts.two);
+    });
+
+    test("the account it ran as before is used again with no question to GitHub, while gh can still use it", async () => {
+      const app = onGitHub({}, { ...ISOLATED, SPACR_GH_FIXTURES: accounts.two });
+      expect(await loadPulls(app.flowHost(), GITHUB, null, 100, { via: null, account: "kim" })).toMatchObject({
+        value: { account: "kim" },
+      });
+      expect(ran(app)).toEqual(["gh auth status --hostname github.com --json hosts", ...LISTS.map((line) => `as kim: ${line}`)]);
+      const gone = onGitHub({}, { ...ISOLATED, SPACR_GH_FIXTURES: accounts.gone });
+      expect(await loadPulls(gone.flowHost(), GITHUB, null, 100, { via: null, account: "kim" })).toMatchObject({
+        value: { account: "ana" },
+      });
+      expect(ran(gone).filter((line) => line.includes("repo view"))).toEqual([
+        "as lee: gh repo view acme/app --json viewerPermission",
+        "as ana: gh repo view acme/app --json viewerPermission",
+      ]);
+      const elsewhere = onGitHub({}, { ...ISOLATED, SPACR_GH_FIXTURES: accounts.two });
+      expect(await loadPulls(elsewhere.flowHost(), GITHUB, null, 100, { via: "nas", account: "lee" })).toMatchObject({
+        value: { account: "kim" },
+      });
+    });
+
+    test("of accounts with the same access, the one that owns a remote of the clone wins, else the active one", async () => {
+      const app = onGitHub({}, { ...ISOLATED, SPACR_GH_FIXTURES: accounts.tied });
+      expect(await loadPulls(app.flowHost(), GITHUB, null, 100, null)).toMatchObject({ value: { account: "kim" } });
+      expect(await loadPulls(app.flowHost(), LEE_GITHUB, null, 100, null)).toMatchObject({ value: { account: "lee" } });
+    });
+
+    test("when no account can see the repo, it is the active account's answer that fails the read", async () => {
+      const app = onGitHub({}, { ...ISOLATED, SPACR_GH_FIXTURES: accounts.blind });
+      expect(await loadPulls(app.flowHost(), GITHUB, null, 100, null)).toMatchObject({
+        ok: false,
+        error: { kind: "program", invocation: { program: "gh", account: "lee" }, outcome: { kind: "exited", code: 1 } },
+      });
+      expect(ran(app).some((line) => line.includes("pr list"))).toBe(false);
+    });
+
+    test("an account whose token gh cannot give fails the read, and gh never runs as the active account in its place", async () => {
+      const app = onGitHub({}, { ...ISOLATED, SPACR_GH_FIXTURES: accounts.tokenless });
+      const read = await loadPulls(app.flowHost(), GITHUB, null, 100, { via: null, account: "kim" });
+      expect(read).toMatchObject({
+        ok: false,
+        error: { kind: "program", invocation: { program: "gh", account: "kim" }, outcome: { kind: "exited", code: 1 } },
+      });
+      expect(await Bun.file(join(accounts.tokenless, "calls")).text()).not.toContain("pr list");
+      await noToken(app, read, accounts.tokenless);
+    });
+
+    test("a gh before 2.81, or one whose token comes from the environment, runs as it would, with no account chosen", async () => {
+      const old = onGitHub({}, { ...ISOLATED, SPACR_GH_FIXTURES: accounts.old });
+      expect(await loadPulls(old.flowHost(), GITHUB, null, 100, null)).toMatchObject({ ok: true, value: { status: "on", account: null } });
+      expect(ran(old)).toEqual(["gh auth status --hostname github.com --json hosts", "gh auth status --hostname github.com", ...LISTS]);
+      const environment = onGitHub({}, { ...ISOLATED, SPACR_GH_FIXTURES: accounts.environment });
+      expect(await loadPulls(environment.flowHost(), GITHUB, null, 100, null)).toMatchObject({ value: { account: null } });
+      expect(ran(environment)).toEqual(["gh auth status --hostname github.com --json hosts", ...LISTS]);
+    });
+
+    test("on a connected machine, gh there chooses among its own accounts, and git there downloads as it", async () => {
+      const app = onGitHub({ nas: { ...ISOLATED, SPACR_GH_FIXTURES: accounts.two } }, WITHOUT_GH);
+      expect(await loadPulls(app.flowHost(), GITHUB, "nas", 100, null)).toMatchObject({ value: { via: "nas", account: "kim" } });
+      expect(await fetchRemotes(app.flowHost(), await ghRepo(app, "nas"), "kim")).toMatchObject({ ok: true });
+      expect(ran(app).at(-1)).toBe("as kim: git fetch --all --prune");
+    });
+
+    test("a pull request's space, a remote branch's and the background fetch download as the account, over https only", async () => {
+      const app = onGitHub({}, { ...ISOLATED, SPACR_GH_FIXTURES: accounts.two });
+      await pushed("main", "as kim", "refs/heads/feat/as-kim", "refs/pull/13/head");
+      const pull = /** @type {const} */ ({ kind: "pull", number: 13, github: GITHUB, via: null, account: "kim" });
+      const created = await createSpace(app.flowHost(), engine, asked(await ghRepo(app), pull), QUIET, NEVER);
+      expect(created).toEqual({ ok: true, value: null });
+      await holds(checkoutOf(clone, "feat-as-kim"), "refs/pull/13/head");
+      await pushed("main", "remote only", "refs/heads/feat/far-off");
+      const remote = /** @type {const} */ ({ kind: "remote", remote: "origin", branch: "feat/far-off", account: "kim" });
+      expect(await createSpace(app.flowHost(), engine, asked(await ghRepo(app), remote), QUIET, NEVER)).toEqual({ ok: true, value: null });
+      const fetched = await fetchRemotes(app.flowHost(), await ghRepo(app), "kim");
+      expect(fetched).toMatchObject({ ok: true });
+      const lines = ran(app);
+      expect(lines.some((line) => line.startsWith("as kim: gh pr view 13 "))).toBe(true);
+      expect(lines.filter((line) => line.includes("fetch")).every((line) => line.startsWith("as kim: git fetch"))).toBe(true);
+      expect(lines.filter((line) => line.includes("fetch")).length).toBeGreaterThanOrEqual(3);
+      expect(lines.at(-1)).toBe("as kim: git fetch --all --prune");
+      for (const [program, ...args] of app.programs.filter(
+        ([program, , script]) => program === "sh" && script?.endsWith('exec git "$@"'),
+      )) {
+        expect([program, ...args.slice(4, 7)]).toEqual(["sh", "-c", "credential.https://github.com.helper=", "-c"]);
+        expect(args[7]).toStartWith("credential.https://github.com.helper=!f() {");
+      }
+      await noToken(app, [created, fetched], accounts.two);
+
+      const asItWould = onGitHub({}, { ...ISOLATED, SPACR_GH_FIXTURES: accounts.two });
+      expect(await fetchRemotes(asItWould.flowHost(), await ghRepo(asItWould), null)).toMatchObject({ ok: true });
+      const today = /** @type {const} */ ({ ...pull, account: null });
+      expect(await createSpace(asItWould.flowHost(), engine, asked(await ghRepo(asItWould), today), QUIET, NEVER)).toEqual({
+        ok: true,
+        value: null,
+      });
+      expect(asItWould.programs.some(([program]) => program === "sh")).toBe(false);
+    });
+
+    test("a clone whose remote is written as ssh downloads as git would, with no account, while gh still runs as it", async () => {
+      const app = onGitHub({}, { ...ISOLATED, SPACR_GH_FIXTURES: accounts.two });
+      const read = await ghRepo(app, null, sshClone);
+      if (read.github === null) {
+        throw new Error("The ssh clone is not on GitHub.");
+      }
+      expect(read.github).toMatchObject({ ssh: true, remotes: { origin: "git@github.com:acme/app.git" } });
+      const pull = /** @type {const} */ ({ kind: "pull", number: 6, github: read.github, via: null, account: "kim" });
+      expect(await createSpace(app.flowHost(), engine, asked(read, pull), QUIET, NEVER)).toEqual({ ok: true, value: null });
+      await holds(checkoutOf(sshClone, "feat-same"), "refs/heads/feat/same");
+      expect(await fetchRemotes(app.flowHost(), await ghRepo(app, null, sshClone), "kim")).toMatchObject({ ok: true });
+      const lines = ran(app);
+      expect(lines).toContain("git fetch --all --prune");
+      expect(lines.filter((line) => line.includes("fetch")).every((line) => line.startsWith("git fetch"))).toBe(true);
+      expect(lines.some((line) => line.startsWith("as kim: gh pr view 6 "))).toBe(true);
+    });
+
+    test("git asks gh for the account's token alone: the person's own helper neither answers for github.com nor stores the token", async () => {
+      const app = onGitHub({}, { ...ISOLATED, SPACR_GH_FIXTURES: accounts.two });
+      expect(await fetchRemotes(app.flowHost(), await ghRepo(app), "kim")).toMatchObject({ ok: true });
+      const [, ...wrapped] = app.programs.find(([program]) => program === "sh") ?? [];
+      expect(wrapped.slice(-3)).toEqual(["fetch", "--all", "--prune"]);
+      const top = join(root, name, "credentials");
+      await mkdir(top, { recursive: true });
+      const recorded = join(top, "own-helper");
+      const sealed = join(top, "gitconfig");
+      await writeFile(sealed, `[credential]\n\thelper = "!f() { echo $1 >> ${recorded}; cat >> ${recorded}; }; f"\n`);
+      /**
+       * @param {string} fixtures
+       * @param {string[]} args  What git is asked, after how spacr runs it as kim.
+       * @param {string} input
+       */
+      const credential = async (fixtures, args, input) => {
+        const child = Bun.spawn(["sh", ...wrapped.slice(0, -3), ...args], {
+          cwd: clone,
+          env: {
+            PATH: `${STAND_IN_GH}:${Bun.env["PATH"] ?? ""}`,
+            HOME: top,
+            LC_ALL: "C",
+            SPACR_GH_FIXTURES: fixtures,
+            GIT_CONFIG_GLOBAL: sealed,
+            GIT_CONFIG_SYSTEM: "/dev/null",
+            GIT_CONFIG_NOSYSTEM: "1",
+            GIT_TERMINAL_PROMPT: "0",
+          },
+          stdin: new Blob([input]),
+          stdout: "pipe",
+          stderr: "pipe",
+        });
+        const [stdout, stderr, code] = await Promise.all([
+          new Response(child.stdout).text(),
+          new Response(child.stderr).text(),
+          child.exited,
+        ]);
+        return { stdout, stderr, code };
+      };
+      const github = "protocol=https\nhost=github.com\n\n";
+      expect(await credential(accounts.two, ["credential", "fill"], github)).toMatchObject({
+        code: 0,
+        stdout: `protocol=https\nhost=github.com\nusername=x-access-token\npassword=${TOKEN}kim\n`,
+      });
+      const answer = `protocol=https\nhost=github.com\nusername=x-access-token\npassword=${TOKEN}kim\n\n`;
+      expect(await credential(accounts.two, ["credential", "approve"], answer)).toMatchObject({ code: 0 });
+      expect(await credential(accounts.two, ["credential", "reject"], answer)).toMatchObject({ code: 0 });
+      expect(await Bun.file(recorded).exists()).toBe(false);
+      const refused = await credential(accounts.tokenless, ["credential", "fill"], github);
+      expect(refused).toMatchObject({ code: 128, stdout: "" });
+      expect(refused.stderr).toContain("told us to quit");
+      expect(await Bun.file(recorded).exists()).toBe(false);
+      expect(await credential(accounts.two, ["credential", "fill"], "protocol=https\nhost=gitlab.com\n\n")).toMatchObject({ code: 128 });
+      expect(await Bun.file(recorded).text()).toStartWith("get\n");
+    });
   });
 });
 
