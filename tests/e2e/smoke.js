@@ -950,6 +950,7 @@ async function worktrunk(folder) {
   );
   await git(folder, "branch", "trunk", "main");
   await openSpacr("m5-10-home-worktrunk.png");
+  await highlightPull(8);
   let calls = (await wtCalls()).length;
   await send("first", "section_next", "section_next", "confirm");
   const trunk = `${folder}.trunk`;
