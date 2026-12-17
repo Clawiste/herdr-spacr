@@ -268,7 +268,86 @@ const IN_LONG_SPACE = {
 };
 
 test("a narrow dialog too wide for the compact cells gives long names the room the full cells leave them", () => {
-  expect(draw({ ...LONG_NAMES, width: 620, preview: false }, IN_LONG_SPACE)).toMatchSnapshot();
+  expect(draw({ ...LONG_NAMES, width: 720, preview: false }, IN_LONG_SPACE)).toMatchSnapshot();
+});
+
+describe.each([
+  ["wide with the preview closed", 960, false],
+  ["compact beside the preview", 960, true],
+  ["in the narrow dialog", 560, false],
+])("%s", (_name, width, preview) => {
+  test("each section's header names the lanes its rows line up in", () => {
+    const drawn = draw({ ...WITH_PULLS, width, preview });
+    expect(drawn).toContain('"Agent"');
+    expect(drawn).toContain('"Last commit"');
+    expect(drawn).toMatchSnapshot();
+  });
+
+  test("with pull requests off, the headers drop the titles of the pull request's lanes", () => {
+    /** @type {import("../../mods/spacr/core/github.js").PullsOff} */
+    const off = { reason: "signed-out", machine: "nas", code: 1 };
+    const drawn = draw({ ...WITH_PULLS, width, preview, pulls: { status: "off", off, readAt: NOW } });
+    expect(drawn).not.toContain('"Pull request"');
+    expect(drawn).not.toContain('"Checks"');
+    expect(drawn).toContain('"Changes"');
+    expect(drawn).toMatchSnapshot();
+  });
+});
+
+/**
+ * @param {string} drawn  A screen as `draw` writes it.
+ * @param {string} key  A row's key.
+ * @returns {number[]}  The widths of the row's cells after its title, left to right.
+ */
+function lanesOf(drawn, key) {
+  const lines = drawn.split("\n");
+  const at = lines.findIndex((line) => line.includes(`id("spacr-row-${key}")`));
+  const indent = (lines[at] ?? "").search(/\S/);
+  const children = [];
+  for (const line of lines.slice(at + 1)) {
+    const depth = line.search(/\S/);
+    if (depth <= indent) {
+      break;
+    }
+    if (depth === indent + 2) {
+      children.push(line);
+    }
+  }
+  const title = children.findIndex((line) => line.includes("flex_1"));
+  return children.slice(title + 1).map((line) => Number(/ w\((\d+)\)/.exec(line)?.[1]));
+}
+
+test("beside the preview, a pull request's row leaves out the PR lane it never fills, so its title gains the room and its other lanes stay in line", () => {
+  const drawn = draw({ ...WITH_PULLS, width: 960, preview: true });
+  const space = lanesOf(drawn, "checkout:/w/app/feat-export");
+  expect(space).toEqual([40, 14, 14, 60, 12, 48]);
+  expect(lanesOf(drawn, "branch:fix/login")).toEqual(space);
+  expect(lanesOf(drawn, "pull:401")).toEqual(space.slice(1));
+  expect(drawn).toMatchSnapshot();
+});
+
+test("with the preview closed, a space's row leaves out the Author lane it never fills, and its other lanes stay in line", () => {
+  const drawn = draw({ ...WITH_PULLS, width: 960, preview: false });
+  const branchRow = lanesOf(drawn, "branch:fix/login");
+  expect(branchRow).toEqual([110, 40, 40, 60, 60, 12, 48]);
+  expect(lanesOf(drawn, "pull:401")).toEqual(branchRow);
+  expect(lanesOf(drawn, "checkout:/w/app/feat-export")).toEqual(branchRow.slice(1));
+  expect(drawn).toMatchSnapshot();
+});
+
+test.each([
+  ["beside the preview", true],
+  ["with the preview closed", false],
+])("%s, a space whose pull request is not known yet keeps its PR lane, so nothing moves when it arrives", (_where, preview) => {
+  const before = lanesOf(draw({ ...READY, width: 960, preview }), "checkout:/w/app/feat-export");
+  expect(before).toEqual(lanesOf(draw({ ...WITH_PULLS, width: 960, preview }), "checkout:/w/app/feat-export"));
+});
+
+test("beside the preview in a dialog too small for the pull requests' titles, their header keeps only the scope", () => {
+  const drawn = draw({ ...WITH_PULLS, width: 800, preview: true });
+  expect(drawn).not.toContain('"Status"');
+  expect(drawn).toContain('"Last commit"');
+  expect(drawn).toMatchSnapshot();
 });
 
 /**

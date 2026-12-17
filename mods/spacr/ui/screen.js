@@ -36,9 +36,12 @@ import {
 const WAITING_AFTER_MS = 2000;
 const PROGRESS_AFTER_MS = 500;
 const PREVIEW_GAP = 12;
-// Below this list width, the full cells of a remote branch row with a pull request (about 430 pt with the row's padding
-// and gaps) would leave its name about 120 pt.
-const COMPACT_BELOW = 560;
+// Below this list width, the full lanes (426 pt with the gap before them) leave the pull requests' header too little room
+// for its name and scope switch beside the Author title.
+const COMPACT_BELOW = 680;
+// Below this compact list width, the pull requests' header has no room for its lanes' titles beside its name and scope switch;
+// at it, "Status" stands about 26 pt clear of the switch.
+const PULL_TITLES_FROM = 456;
 const ROOTS_EXAMPLE = ["{", '  "roots": ["~/code"],', '  "machines": { "nas": { "roots": ["/srv/code"] } }', "}"];
 
 /**
@@ -217,6 +220,7 @@ export function screen({
     palette,
     narrow,
     compact: listWidth < COMPACT_BELOW,
+    pullTitles: listWidth >= PULL_TITLES_FROM,
     home: state.home,
     now,
     empty:
