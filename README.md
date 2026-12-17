@@ -633,7 +633,7 @@ the gallery's 16:10, whatever the window's size, and is scaled to 1920 by 1200. 
 bun run test:e2e && cp .tmp/e2e-shots/preview.png preview.png
 ```
 
-A weekly job type-checks spacr against the API types of Herdr's newest release, so a change in Herdr's API shows up before
+A weekly job type-checks spacr against the API types of Herdr's newest version tag, so a change in Herdr's API shows up before
 people hit it. GitHub turns a scheduled job off after 60 days without activity in the repo; the Actions tab turns it back on.
 Write in plain words, keep comments for a reason the code cannot show, and keep `bun run check` and `bun run test` green.
 

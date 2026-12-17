@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   newest:
-    name: Types against Herdr's newest release
+    name: Types against Herdr's newest version tag
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -25,11 +25,13 @@ jobs:
         with:
           bun-version-file: .bun-version
       - run: bun install --frozen-lockfile
-      - name: Find Herdr's newest release
+      # Herdr tags its versions without making GitHub releases, and the tags API promises no order.
+      - name: Find Herdr's newest version tag
         id: newest
+        shell: bash
         run: |
-          tag="$(gh release view --repo herdrdev/herdr-app --json tagName --jq .tagName)"
-          test -n "${tag}"
+          tag="$(gh api --paginate repos/herdrdev/herdr-app/tags --jq '.[].name | select(test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))' | sort -V | tail -n 1)"
+          test -n "${tag}" || { echo "::error::No vX.Y.Z tag on herdrdev/herdr-app"; exit 1; }
           echo "tag=${tag}" >> "${GITHUB_OUTPUT}"
         env:
           GH_TOKEN: ${{ github.token }}
