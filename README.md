@@ -442,6 +442,10 @@ uses the same folders, so each tool sees the other's checkouts.
 **worktrunk** runs [Worktrunk](https://worktrunk.dev)'s `wt`, for people whose checkout paths and hooks live there. Set
 `"engine": "worktrunk"`. Spacr runs `wt switch` and `wt remove`, and `wt` decides where checkouts go. Tested with wt 0.81.0.
 
+Worktrunk needs git 2.43.0 or newer, on the machine where the repo is: newer than the 2.31 spacr's git engine needs. With an
+older git, `wt` stops and spacr shows what it said, such as `Git 2.39.5 is unsupported; Worktrunk requires Git 2.43.0 or
+newer`. The git that macOS puts in `/usr/bin` can be that old; a git from Homebrew is newer.
+
 - Spacr never deletes a branch through `wt`: it passes `--no-delete-branch`, and deletes a branch only when you asked, with git.
 - `wt remove` deletes the checkout's folder itself, before it returns.
 - Hooks are commands from the repo's own Worktrunk config. You approve them in `wt` itself, in a terminal. Spacr never
@@ -536,7 +540,7 @@ Tested with:
 
 - Herdr app 0.1.21 and herdr-core 0.1.23, on macOS;
 - git 2.54. Spacr needs git 2.31 or later; it was not tested below 2.54;
-- Worktrunk (`wt`) 0.81.0;
+- Worktrunk (`wt`) 0.81.0, which needs git 2.43.0 or later itself;
 - a stand-in for `gh` that answers as gh 2.103.3 does. Real GitHub was not part of the tests.
 
 Herdr's mod API is young. Spacr does not check version numbers. Before it makes a space, it checks that the running Herdr has
@@ -602,7 +606,9 @@ They never touch your own Herdr. They are macOS only, and need:
 - a window that is drawn: Herdr draws no window on a desktop that is not on screen, so work on an ordinary desktop, not
   beside a full-screen app, and keep the display awake. Otherwise, after 30 s, the test stops with "Timed out waiting for
   spacr to ask git for the repo's checkouts", which names both this and a machine too busy to answer;
-- herdr-core on PATH as `hc`, and Herdr in `~/Applications/Herdr.app` (or set `SPACR_E2E_APP`).
+- herdr-core on PATH as `hc`, and Herdr in `~/Applications/Herdr.app` (or set `SPACR_E2E_APP`);
+- with `wt` installed, git 2.43.0 or newer first on PATH: the window for pull requests runs that git, and the test stops
+  before it opens any window when it is older.
 
 The end-to-end test reads the colours of its screenshots to tell whether a banner is up. It sets the dark appearance itself
 in the windows that look for one, so your own appearance does not matter.

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { chmod, cp, mkdir, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, cp, mkdir, readFile, readdir, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { approvalsText, fingerprint, parseApprovals } from "../../mods/spacr/core/approval.js";
@@ -67,6 +67,11 @@ const WT = Bun.which("wt");
 const WT_BIN = join(ROOT, "wt-bin");
 const WT_HOME = join(ROOT, "wt-home");
 const WT_CALLS = join(ROOT, "wt-calls");
+// The git this script runs, which the window for pull requests gets too, rather than whichever git /usr/bin holds.
+const GIT = Bun.which("git");
+const GIT_BIN = join(ROOT, "git-bin");
+// wt 0.81.0 refuses an older git: "Git 2.39.5 is unsupported; Worktrunk requires Git 2.43.0 or newer".
+const WT_GIT = { major: 2, minor: 43 };
 
 const PLAIN_GIT = { GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null" };
 const HERE = { HC_SESSION: "a", XDG_STATE_HOME: join(ROOT, "a"), XDG_CONFIG_HOME: CONFIG };
@@ -86,7 +91,7 @@ const HC = Bun.which("hc");
 const AGENT_BIN = join(ROOT, "agent-bin");
 // Only the stand-in's folder may hold a gh, and only the stand-in wt's a wt; git reads the trace setting and nothing
 // of the person's, and may only reach repos by path.
-const PR_PATH = [STAND_IN_GH, WT_BIN, AGENT_BIN, ...(HC === null ? [] : [dirname(HC)]), "/usr/bin", "/bin", "/usr/sbin", "/sbin"];
+const PR_PATH = [STAND_IN_GH, WT_BIN, GIT_BIN, AGENT_BIN, ...(HC === null ? [] : [dirname(HC)]), "/usr/bin", "/bin", "/usr/sbin", "/sbin"];
 const PR_APP = {
   ...PR_CORE,
   HOME: PR_USER,
@@ -1171,6 +1176,8 @@ async function pullRequests() {
   await mkdir(AGENT_BIN);
   await writeFile(join(AGENT_BIN, "claude"), "#!/bin/sh\nexit 1\n");
   await chmod(join(AGENT_BIN, "claude"), 0o755);
+  await mkdir(GIT_BIN);
+  await symlink(await realpath(GIT ?? ""), join(GIT_BIN, "git"));
   await mkdir(join(PR_HOME, "spacr"), { recursive: true });
   await cp(join(REPO, "mods/spacr"), join(PR_HOME, "mods/spacr"), { recursive: true });
   await writeFile(join(PR_HOME, "settings.json"), JSON.stringify({ ...LOOK, worktrees: { directory: TREES_LINK } }));
@@ -1290,6 +1297,7 @@ async function pullRequests() {
 
 assert.match(ROOT, /^[\w./-]+$/, `The test folder ${ROOT} must be a plain path: it is written into shell lines.`);
 assert.ok(HC !== null, "herdr-core must be on PATH as hc.");
+assert.ok(GIT !== null, "git must be on PATH.");
 for (const { HC_SESSION, XDG_STATE_HOME } of [HERE, THERE, PR_CORE]) {
   const socket = join(XDG_STATE_HOME, "herdr-core", HC_SESSION, `${HC_SESSION}.sock`);
   assert.ok(
@@ -1320,6 +1328,12 @@ for (const file of shipped) {
 }
 if (!INSTALL_ONLY && WT !== null) {
   assert.match(WT, /^[\w./-]+$/, `${WT} must be a plain path: it is written into a shell line.`);
+  const gitVersion = (await succeed([GIT, "--version"], {})).trim();
+  const [major = 0, minor = 0] = (/(\d+)\.(\d+)/.exec(gitVersion) ?? []).slice(1).map(Number);
+  assert.ok(
+    major > WT_GIT.major || (major === WT_GIT.major && minor >= WT_GIT.minor),
+    `wt is installed, and worktrunk needs git ${String(WT_GIT.major)}.${String(WT_GIT.minor)}.0 or newer, but ${GIT} is ${gitVersion}. Put a newer git first on PATH.`,
+  );
   const own = {
     HOME: WT_HOME,
     XDG_CONFIG_HOME: join(WT_HOME, ".config"),

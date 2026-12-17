@@ -104,7 +104,8 @@ shrink to one letter. From top to bottom:
 - Herdr draws no window on a desktop that is not on screen, so a hidden test window must still be on the active desktop.
 - A test window started from an empty Herdr home has Herdr's Welcome sheet open. Spacr's dialog draws over it, and shots
   taken after the dialog closed show the sheet.
-- Assumes git 2.31 or later on every machine; Unix machines with a POSIX `sh` and a `find` with `-maxdepth`, `-prune` and `-exec`; GitHub
+- Assumes git 2.31 or later on every machine, and 2.43.0 or later where the worktrunk engine runs, as `wt` refuses an
+  older git; Unix machines with a POSIX `sh` and a `find` with `-maxdepth`, `-prune` and `-exec`; GitHub
   only. No Windows. Tested with Herdr app 0.1.21 and herdr-core 0.1.23.
 
 ## Done when
