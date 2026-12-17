@@ -100,6 +100,15 @@ The dialog shows the keys it needs at the bottom, and F1 lists every key. Every 
 When you bind a key or a command there, spacr's own key for it stops working, so a key never does two things. Here `cmd-r` no
 longer opens the repo page, as `spacr.repos` moved to `cmd-j`.
 
+Herdr's own help key, `cmd-/`, can open spacr's list of keys while the dialog is open:
+
+```json
+{ "mod:spacr": { "cmd-/": "spacr.keys" } }
+```
+
+It is not the default because a mod cannot add keys of its own, and without this line Herdr's `cmd-/` opens Herdr's help even
+over the dialog. With it, F1 no longer opens the list.
+
 | Command               | Default key           | Does                                                                        |
 | --------------------- | --------------------- | --------------------------------------------------------------------------- |
 | `spacr.up`            | `up`                  | Move the highlight up                                                       |
