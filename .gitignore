@@ -1,0 +1,9 @@
+node_modules/
+.tmp/
+.DS_Store
+types/app/
+PROMPT.md
+
+# Written by `herdr-app check` into every folder of the mod that imports the kit.
+mods/spacr/**/gpui-kit.d.ts
+mods/spacr/**/jsconfig.json

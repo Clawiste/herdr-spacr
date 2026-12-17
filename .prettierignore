@@ -1,0 +1,4 @@
+.tmp/
+types/app/
+bun.lock
+tests/ui/__snapshots__/

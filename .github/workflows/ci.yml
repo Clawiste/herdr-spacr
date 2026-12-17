@@ -1,0 +1,120 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  ACTIONLINT_VERSION: 1.7.12
+  # The flows run with worktrunk too; it is installed from its release, checked against the checksum of each archive.
+  WORKTRUNK_VERSION: 0.81.0
+
+jobs:
+  check:
+    name: Code bar and tests (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - run: bun install --frozen-lockfile
+      - run: bun run types:fetch
+      - run: bun run format
+      - run: bun run lint
+      - run: bun run typecheck
+      - run: bun run spell
+      - run: bun run dead
+      - name: Install actionlint
+        run: |
+          curl --fail --silent --show-error --location \
+            "https://raw.githubusercontent.com/rhysd/actionlint/v${ACTIONLINT_VERSION}/scripts/download-actionlint.bash" \
+            | bash -s -- "${ACTIONLINT_VERSION}" "${RUNNER_TEMP}"
+          echo "${RUNNER_TEMP}" >> "${GITHUB_PATH}"
+      - run: bun run workflows
+      - run: bun run licences
+      - run: bun audit
+      - name: Install worktrunk
+        run: |
+          archive="worktrunk-${WORKTRUNK_TARGET}.tar.xz"
+          curl --fail --silent --show-error --location --output "${RUNNER_TEMP}/${archive}" \
+            "https://github.com/max-sixty/worktrunk/releases/download/v${WORKTRUNK_VERSION}/${archive}"
+          echo "${WORKTRUNK_SHA256}  ${RUNNER_TEMP}/${archive}" | shasum --algorithm 256 --check
+          tar --extract --xz --file "${RUNNER_TEMP}/${archive}" --directory "${RUNNER_TEMP}"
+          echo "${RUNNER_TEMP}/worktrunk-${WORKTRUNK_TARGET}" >> "${GITHUB_PATH}"
+        env:
+          WORKTRUNK_TARGET: x86_64-unknown-linux-musl
+          WORKTRUNK_SHA256: 0c253f216985ce9cd7b202a11606b5ce6aa934b1019fd1fbb9b7ce2b47b1c74a
+      - run: bun run test
+
+  macos:
+    name: Tests on real git, mod check and end-to-end (macOS)
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - run: bun install --frozen-lockfile
+      - name: Install worktrunk
+        run: |
+          archive="worktrunk-${WORKTRUNK_TARGET}.tar.xz"
+          curl --fail --silent --show-error --location --output "${RUNNER_TEMP}/${archive}" \
+            "https://github.com/max-sixty/worktrunk/releases/download/v${WORKTRUNK_VERSION}/${archive}"
+          echo "${WORKTRUNK_SHA256}  ${RUNNER_TEMP}/${archive}" | shasum --algorithm 256 --check
+          tar --extract --xz --file "${RUNNER_TEMP}/${archive}" --directory "${RUNNER_TEMP}"
+          echo "${RUNNER_TEMP}/worktrunk-${WORKTRUNK_TARGET}" >> "${GITHUB_PATH}"
+        env:
+          WORKTRUNK_TARGET: aarch64-apple-darwin
+          WORKTRUNK_SHA256: b9c3f2f8071554cf88500466d65d35e18ad5edad5762479a1f14bcddd5ab7882
+      - run: bun test tests/integration
+      # Herdr's installer always installs the latest release; it cannot be pinned.
+      - name: Install Herdr
+        run: |
+          curl --fail --silent --show-error --location https://releases.herdr.dev/app/install.sh | sh
+          echo "${HOME}/.local/bin" >> "${GITHUB_PATH}"
+      - name: Mod check
+        run: |
+          mkdir -p "${HERDR_APP_HOME}/mods"
+          cp -R mods/spacr "${HERDR_APP_HOME}/mods/spacr"
+          herdr-app check "${HERDR_APP_HOME}/mods/spacr"
+        env:
+          HERDR_APP_HOME: ${{ runner.temp }}/check/home
+          XDG_STATE_HOME: ${{ runner.temp }}/check/state
+          XDG_CONFIG_HOME: ${{ runner.temp }}/check/config
+          HC_SESSION: check
+          HERDR_APP_NO_UPDATE: "1"
+          HERDR_TELEMETRY: "0"
+      # Neither is required until it has been seen green on a hosted runner: each opens a real window.
+      - name: Install from an empty home
+        continue-on-error: true
+        run: bun run test:install
+        env:
+          SPACR_E2E_ROOT: ${{ runner.temp }}/i
+      - name: End-to-end smoke
+        continue-on-error: true
+        run: bun run test:e2e
+        env:
+          SPACR_E2E_ROOT: ${{ runner.temp }}/e
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: end-to-end-screenshots
+          path: |
+            ${{ runner.temp }}/i/shots
+            ${{ runner.temp }}/e/shots
+          if-no-files-found: ignore

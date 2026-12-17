@@ -1,0 +1,34 @@
+{
+  "name": "herdr-spacr",
+  "version": "0.1.0",
+  "description": "Spacr: a spaces manager mod for the Herdr desktop app",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "bun run format && bun run lint && bun run typecheck && bun run spell && bun run dead && bun run workflows && bun run licences && bun audit",
+    "format": "prettier --check .",
+    "format:write": "prettier --write .",
+    "lint": "eslint --max-warnings 0 .",
+    "typecheck": "tsc --project tsconfig.mod.json && tsc --project tsconfig.tools.json",
+    "spell": "cspell --no-progress --dot .",
+    "dead": "knip",
+    "workflows": "actionlint",
+    "licences": "bun scripts/check-licences.js",
+    "types:fetch": "bun scripts/fetch-app-types.js",
+    "test": "bun test tests/unit tests/interaction tests/integration tests/ui",
+    "test:install": "bun tests/e2e/smoke.js --install",
+    "test:e2e": "bun tests/e2e/smoke.js"
+  },
+  "devDependencies": {
+    "@eslint-community/eslint-plugin-eslint-comments": "4.8.1",
+    "@eslint/js": "10.0.1",
+    "@types/bun": "1.4.5",
+    "cspell": "10.7.0",
+    "eslint": "10.17.0",
+    "knip": "6.56.2",
+    "prettier": "3.10.3",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.76.0"
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "place": "none",
+  "title": "Spacr",
+  "overlay": { "kind": "dialog", "width": 960, "height": 0.8, "modal": true },
+  "palette": [
+    {
+      "title": "Spacr: spaces, branches and pull requests",
+      "command": "mod.open",
+      "args": { "name": "spacr" },
+      "words": "worktree branch pr pull request review checkout repo"
+    }
+  ]
+}

@@ -1,0 +1,41 @@
+#!/bin/sh
+# A stand-in for the GitHub CLI in tests. It answers from the files in
+# $SPACR_GH_FIXTURES, as gh 2.x prints them, notes every call there, and
+# never reaches GitHub.
+set -eu
+fixtures=${SPACR_GH_FIXTURES:?the stand-in gh needs SPACR_GH_FIXTURES}
+printf '%s\n' "$*" >>"$fixtures/calls"
+case "${1-} ${2-}" in
+"auth status")
+  if [ -f "$fixtures/signed-in" ]; then
+    printf 'github.com\n  ✓ Logged in to github.com account lee (keyring)\n  - Active account: true\n'
+    exit 0
+  fi
+  printf 'You are not logged into any GitHub hosts. To log in, run: gh auth login\n' >&2
+  exit 1
+  ;;
+"pr list")
+  case "$*" in
+  *"--author @me"*) cat "$fixtures/list-mine.json" ;;
+  *"--search review-requested:@me"*) cat "$fixtures/list-review.json" ;;
+  *) cat "$fixtures/list-all.json" ;;
+  esac
+  ;;
+"pr view")
+  case "$*" in
+  *"--json body,statusCheckRollup") file="$fixtures/details-$3.json" ;;
+  *) file="$fixtures/view-$3.json" ;;
+  esac
+  if [ -f "$file" ]; then
+    cat "$file"
+  else
+    printf 'GraphQL: Could not resolve to a PullRequest with the number of %s. (repository.pullRequest)\n' "$3" >&2
+    exit 1
+  fi
+  ;;
+"repo view") cat "$fixtures/repo.json" ;;
+*)
+  printf 'stand-in gh: no answer for: %s\n' "$*" >&2
+  exit 2
+  ;;
+esac

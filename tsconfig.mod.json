@@ -1,0 +1,5 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": { "types": [] },
+  "include": ["mods/spacr/**/*.js", "types/app/gpui-kit.d.ts"]
+}

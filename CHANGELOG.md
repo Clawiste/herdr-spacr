@@ -1,0 +1,22 @@
+# Changelog
+
+Every release of spacr, newest first. Spacr follows [semantic versioning](https://semver.org); the README's
+[Versioning](README.md#versioning) section says what counts as public.
+
+## 0.1.0 — not released yet
+
+The first release. Tested with Herdr app 0.1.21, herdr-core 0.1.23 and Worktrunk 0.81.0, on macOS.
+
+- One dialog, opened with a key of your own (`cmd-o` suggested) or from the command palette, that lists a repo's spaces,
+  pull requests and branches, filtered as you type.
+- Go to a space, open one on a checkout that has none, or make one from a local branch, a branch that is only on a remote, a
+  pull request (forks included) or a new branch off a base you pick. A branch that already has a space never gets a second.
+- Layouts in JSON: tabs, even splits, a folder per pane, typed commands, and agents with a first message built from the
+  space's values. Rules pick the layout by source, repo, branch and machine.
+- Config in three layers: built in, `~/.config/herdr-app/spacr/config.json`, and the repo's own `.spacr.json`, whose commands
+  run only after you approve the file, and again after it changes.
+- Remove a space with its checkout, asking a second time when work would be lost; the branch is deleted only when you ask.
+- Two engines: plain `git worktree`, and Worktrunk's `wt`.
+- Repos and spaces on connected machines, with the repo page listing repos per machine.
+- A preview beside the list, F1 for every key, and a `spacr.<command>` for every action, which `keys.json` can rebind.
+- Config format 1, approvals file format 1.
