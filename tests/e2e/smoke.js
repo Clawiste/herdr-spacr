@@ -36,8 +36,6 @@ const SOCKET = join(HOME, "herdr-app.sock");
 const OWNED = join(ROOT, ".spacr-e2e");
 const MACHINE = "far";
 const DEADLINE_MS = 30_000;
-// A drawn window shows a dialog in well under a second.
-const DRAWN_MS = 5_000;
 const POLL_MS = 100;
 // After a key that took effect, spacr asks git for the checkout well within this.
 const PRESSED_MS = 2_000;
@@ -52,7 +50,10 @@ const GIT_TRACE = join(ROOT, "git-trace.jsonl");
 const READ = ["for-each-ref --format=%(refname)", "--no-optional-locks status --porcelain"];
 // One hour apart, so the order of the rows, newest first, is known.
 const COMMITTED_AT = [1_700_000_000, 1_700_003_600, 1_700_007_200, 1_700_010_800];
-// The banner's border in a shot of the default theme, red, green and blue in one number, measured on a shot that showed it.
+// The settings.json of the windows that look for spacr's banner holds this, so they look the same whatever the machine's
+// own appearance.
+const LOOK = { appearance: "dark" };
+// The banner's border in a shot of LOOK's default theme, red, green and blue in one number, measured on a shot that showed it.
 const BANNER_BORDER = 0xd8be87;
 // The gallery shows a mod's picture at 960 by 600, so twice that is sharp on a Retina screen.
 const GALLERY = { width: 1920, height: 1200 };
@@ -288,31 +289,27 @@ async function wtCalls() {
 
 /**
  * Opens the dialog and waits until it has the list git gave: asking for each
- * checkout's changes is the first thing it does with that list. Fails at once
- * when the window is not drawn, as nothing is read until it is.
+ * checkout's changes is the first thing it does with that list.
  *
  * @param {string} shot
- * @param {boolean} [banner]  Whether a banner is meant to be up; a failed step puts one up where none is meant to be.
+ * @param {boolean | null} [banner]  Whether a banner is meant to be up; a failed step puts one up where none is meant to be.
+ *   null leaves it unchecked, in a window without LOOK, whose colours BANNER_BORDER does not describe.
  */
 async function openSpacr(shot, banner = false) {
   const since = (await traced()).length;
   await app("do", "mod.open", "--name", "spacr");
-  const deadline = Date.now() + DRAWN_MS;
-  while (
-    !(await traced()).slice(since).some((event) => event.event === "start" && (event.argv ?? []).join(" ").includes("worktree list"))
-  ) {
-    assert.ok(
-      Date.now() < deadline,
-      `The test window is not being drawn: spacr asked git nothing within ${String(DRAWN_MS / 1000)} s of opening, and it runs ` +
-        "nothing before its first frame. Herdr draws no window on a desktop that is not on screen, which is where its " +
-        "windows are while another app is full screen on the active desktop, or while the display sleeps. Leave full " +
-        "screen or switch to an ordinary desktop, keep the display awake, and run the test again.",
-    );
-    await Bun.sleep(POLL_MS);
-  }
+  const asked = gitAsked(since, "worktree list");
+  await until(
+    "spacr to ask git for the repo's checkouts. It asks nothing before its first frame, so either the test window is not " +
+      "being drawn (another app is full screen on the active desktop, or the display sleeps: leave full screen, keep the " +
+      "display awake) or this machine is too busy",
+    async () => ((await asked()) ? true : undefined),
+  );
   await ran("spacr to read the repo", since, ...READ);
   await app("shot", join(SHOTS, shot));
-  assert.equal(await bannerShown(shot), banner, `${shot} ${banner ? "shows no" : "shows spacr's"} banner.`);
+  if (banner !== null) {
+    assert.equal(await bannerShown(shot), banner, `${shot} ${banner ? "shows no" : "shows spacr's"} banner.`);
+  }
 }
 
 /**
@@ -646,7 +643,7 @@ async function installed(shipped) {
   const open = ["herdr-app", "do", "space.new", "--folder", folder];
   await until(`Herdr to open a space in ${folder}`, async () => ((await run(open, APP)).code === 0 ? true : undefined));
   const made = await space(`a space in ${folder}`, (candidate) => candidate.folder === folder && candidate.active);
-  await openSpacr("install-01-home.png");
+  await openSpacr("install-01-home.png", null);
   await send("back");
   await closed();
   await app("do", "space.close", "--id", made.id, "--confirmed", "true");
@@ -1176,7 +1173,7 @@ async function pullRequests() {
   await chmod(join(AGENT_BIN, "claude"), 0o755);
   await mkdir(join(PR_HOME, "spacr"), { recursive: true });
   await cp(join(REPO, "mods/spacr"), join(PR_HOME, "mods/spacr"), { recursive: true });
-  await writeFile(join(PR_HOME, "settings.json"), JSON.stringify({ worktrees: { directory: TREES_LINK } }));
+  await writeFile(join(PR_HOME, "settings.json"), JSON.stringify({ ...LOOK, worktrees: { directory: TREES_LINK } }));
   // Every scope, so both pull requests are listed; and no fetch, so the only way to their branches is through them.
   await writeFile(
     join(PR_HOME, "spacr/config.json"),
@@ -1356,7 +1353,7 @@ try {
   if (!INSTALL_ONLY) {
     await mkdir(join(HOME, "spacr"));
     // Without this the checkouts would go to the person's own ~/.herdr/worktrees.
-    await writeFile(join(HOME, "settings.json"), JSON.stringify({ worktrees: { directory: TREES_LINK } }));
+    await writeFile(join(HOME, "settings.json"), JSON.stringify({ ...LOOK, worktrees: { directory: TREES_LINK } }));
     await writeFile(join(HOME, "spacr/config.json"), CONFIGURED);
     await manage("near", null);
 

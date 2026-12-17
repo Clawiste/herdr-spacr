@@ -600,9 +600,12 @@ The install test and the end-to-end test start their own Herdr windows, with the
 They never touch your own Herdr. They are macOS only, and need:
 
 - a window that is drawn: Herdr draws no window on a desktop that is not on screen, so work on an ordinary desktop, not
-  beside a full-screen app, and keep the display awake. Otherwise the test stops with "The test window is not being drawn";
-- herdr-core on PATH as `hc`, and Herdr in `~/Applications/Herdr.app` (or set `SPACR_E2E_APP`);
-- the default theme: the end-to-end test reads the colours of its screenshots to tell whether a banner is up.
+  beside a full-screen app, and keep the display awake. Otherwise, after 30 s, the test stops with "Timed out waiting for
+  spacr to ask git for the repo's checkouts", which names both this and a machine too busy to answer;
+- herdr-core on PATH as `hc`, and Herdr in `~/Applications/Herdr.app` (or set `SPACR_E2E_APP`).
+
+The end-to-end test reads the colours of its screenshots to tell whether a banner is up. It sets the dark appearance itself
+in the windows that look for one, so your own appearance does not matter.
 
 Each test window starts from an empty Herdr home, so Herdr's Welcome sheet is open in it. Spacr's dialog draws over it, and
 the screenshots taken after the dialog closed show it.
