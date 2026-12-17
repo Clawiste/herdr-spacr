@@ -162,11 +162,14 @@ const MOVES = ["up", "down", "page_up", "page_down", "first", "last", "section_n
  * @property {import("../core/home.js").Kept} kept
  * @property {boolean} pullsReading
  * @property {number | null} pullsAt  When pull requests were last asked for, whether or not that worked.
+ * @property {boolean} pullsAnswered  Whether gh has answered since the list was opened, switched to or refreshed. Until it has,
+ *   a branch row waits under Branches only while highlighted: the first answer may move the others to Pull requests.
  * @property {Sheet | null} sheet
  * @property {Page | null} page
  * @property {Progress | null} progress  Set while a space is being created or removed.
  * @property {boolean} abandoned  Work the person stopped is still running the step it was in; until it ends nothing is started, tried again or undone.
- * @property {string | null} home  The person's home folder on the repo's machine, which paths are shortened with; null until it is read.
+ * @property {{ machine: string | null, folder: string } | null} home  The person's home folder on the machine last read from, which that
+ *   machine's paths are shortened with; null until it is read.
  * @property {import("../core/keys.js").Command[]} held  Moves and Enter given before the list was there; they run on it once it is, except an Enter that would do more than go to a space.
  * @property {Record<string, import("../core/git.js").Changes>} changes  By checkout path.
  * @property {Record<string, import("../flows/load.js").Details | null>} details  By row key; null while being read.
@@ -196,7 +199,7 @@ const MOVES = ["up", "down", "page_up", "page_down", "first", "last", "section_n
  *
  * @typedef {{ kind: "read", repo: import("../core/git.js").Repo | null, folder: string, config: import("../core/config.js").Config, problems: import("../core/config.js").ConfigProblem[], repoFile: RepoFileState | null }
  *   | { kind: "read-failed", folder: string, failure: import("../flows/host.js").Failure }
- *   | { kind: "home", home: string }
+ *   | { kind: "home", home: { machine: string | null, folder: string } }
  *   | { kind: "fetched" }
  *   | { kind: "fetch-failed" | "background-failed" | "pulls-failed", failure: import("../flows/host.js").Failure }
  *   | { kind: "pulls", pulls: import("../core/github.js").PullsRead }
@@ -278,6 +281,7 @@ export const INITIAL_STATE = {
   kept: NOTHING_KEPT,
   pullsReading: false,
   pullsAt: null,
+  pullsAnswered: false,
   sheet: null,
   page: null,
   progress: null,
@@ -383,6 +387,16 @@ function readPullsIfDue(state, now) {
   return due
     ? { state: { ...state, pullsReading: true, pullsAt: now }, effects: [{ kind: "pulls", github, machine, limit }] }
     : { state, effects: [] };
+}
+
+/**
+ * @param {State} state
+ * @param {import("../core/live.js").Live} live
+ * @returns {Effect[]}  Scrolling Home's highlighted row into view, when Home's list is the one in front and has one.
+ */
+function revealingHome(state, live) {
+  const child = state.page === null && state.sheet === null ? highlightedChild(homeOf(state, live)) : -1;
+  return child === -1 ? [] : [{ kind: "reveal", child }];
 }
 
 /**
@@ -1059,7 +1073,10 @@ function runCommand(state, command, live, now) {
   }
   if (sheet?.kind === "keys") {
     return command === "back" || command === "confirm" || command === "keys"
-      ? { state: { ...state, sheet: null }, effects: [{ kind: "focus", field: fieldOf(page) }] }
+      ? {
+          state: { ...state, sheet: null },
+          effects: [{ kind: "focus", field: fieldOf(page) }, ...revealingHome({ ...state, sheet: null }, live)],
+        }
       : { state, effects: [] };
   }
   if (command === "keys") {
@@ -1109,7 +1126,10 @@ function runCommand(state, command, live, now) {
     return { state, effects: [] };
   }
   /** @type {Outcome} */
-  const closed = { state: { ...state, sheet: null }, effects: [{ kind: "focus", field: "filter" }] };
+  const closed = {
+    state: { ...state, sheet: null },
+    effects: [{ kind: "focus", field: "filter" }, ...revealingHome({ ...state, sheet: null }, live)],
+  };
   switch (sheet?.kind) {
     case undefined:
       break;
@@ -1123,7 +1143,7 @@ function runCommand(state, command, live, now) {
         return { state, effects: [] };
       }
       const again = read({ ...state, sheet: null, pullsAt: null }, live, now);
-      return { state: again.state, effects: [...again.effects, ...closed.effects] };
+      return { state: again.state, effects: [...again.effects, { kind: "focus", field: "filter" }, ...revealingHome(again.state, live)] };
     }
     case "approval": {
       if (command === "back") {
@@ -1290,7 +1310,7 @@ function runCommand(state, command, live, now) {
     case "refresh":
       return state.source.status === "ready" && !state.fetching
         ? {
-            state: { ...state, fetching: true, kept: NOTHING_KEPT, pullsAt: null, details: {} },
+            state: { ...state, fetching: true, kept: NOTHING_KEPT, pullsAt: null, pullsAnswered: false, details: {} },
             effects: [{ kind: "fetch", repo: state.source.repo }],
           }
         : { state, effects: [] };
@@ -1520,20 +1540,22 @@ function apply(state, message, live, now) {
       const before = homeOf(state, live);
       /** @param {"pulls" | "branches"} id */
       const shown = (id) => before.sections.find((section) => section.id === id)?.rows ?? [];
+      const waiting = state.pullsAnswered ? shown("branches") : before.highlighted === null ? [] : [before.highlighted];
       /** @type {State} */
       const next = {
         ...state,
         pulls,
         pullsReading: false,
+        pullsAnswered: true,
         scope: state.scope ?? defaultScope(state.source.status === "ready" ? state.source.pullScope : "auto", pulls),
         kept: {
           pulls: [...new Set([...state.kept.pulls, ...shown("pulls").flatMap((row) => (row.kind === "pull" ? [row.pull.number] : []))])],
-          branches: [...new Set([...state.kept.branches, ...shown("branches").flatMap((row) => (row.kind === "branch" ? [row.key] : []))])],
+          branches: [...new Set([...state.kept.branches, ...waiting.flatMap((row) => (row.kind === "branch" ? [row.key] : []))])],
         },
         highlight: state.highlight ?? before.highlighted?.key ?? null,
         banner: state.banner?.kind === "background" && state.banner.step === "pulls" ? null : state.banner,
       };
-      return { state: next, effects: saving(next) };
+      return { state: next, effects: [...saving(next), ...revealingHome(next, live)] };
     }
     case "pulls-failed":
       return {

@@ -142,7 +142,7 @@ export default class Spacr extends View {
           this.startReading(cx, generation, async (host, send) => {
             const [repo, home] = await Promise.all([loadRepo(host, effect.folder, effect.machine), homeFolder(host, effect.machine)]);
             if (home.ok) {
-              send({ kind: "home", home: home.value });
+              send({ kind: "home", home: { machine: effect.machine, folder: home.value } });
             }
             if (!repo.ok) {
               send({ kind: "read-failed", folder: effect.folder, failure: repo.error });

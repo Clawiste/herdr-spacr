@@ -304,6 +304,20 @@ describe("pull requests", () => {
     expect(onGitHub().sections[1]).toMatchObject({ limited: null });
   });
 
+  test("a scope whose pull requests all have a row elsewhere says nothing else is in it, not that it has none", () => {
+    const spaced = { ...PULLS, lists: { ...PULLS.lists, mine: { numbers: [412], full: false } } };
+    const elsewhere = onGitHub({ pulls: spaced, scope: "mine" });
+    expect(titles(elsewhere)[1]).toEqual(["pulls", ['Nothing else in "Mine".']]);
+    expect(row(elsewhere, 'Nothing else in "Mine".')).toMatchObject({ kind: "pulls-none", elsewhere: true });
+    expect(row(elsewhere, "feat/export")).toMatchObject({ kind: "checkout", pull: { number: 412 } });
+    const paging = { ...PULLS, lists: { ...PULLS.lists, mine: { numbers: [409], full: false } } };
+    const kept = onGitHub({ pulls: paging, scope: "mine", kept: { pulls: [], branches: ["branch:remote:origin/paging"] } });
+    expect(titles(kept).slice(1, 3)).toEqual([
+      ["pulls", ['Nothing else in "Mine".']],
+      ["branches", ["fix/login", "origin/paging", "feat/index"]],
+    ]);
+  });
+
   test("before typing, pull requests stop at their cap", () => {
     const capped = onGitHub({ scope: "all", caps: { pulls: 2, branches: 5 } });
     expect(titles(capped)[1]).toEqual(["pulls", ["#398 Fix login crash", "#401 Offline cache", "Show all 3 pull requests"]]);

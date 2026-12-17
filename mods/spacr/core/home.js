@@ -73,7 +73,10 @@ import { spaceShowing } from "./live.js";
 
 /** @typedef {RowBase & { kind: "pulls-off", off: import("./github.js").PullsOff }} PullsOffRow  Stands in for the pull requests when there are none to read. */
 
-/** @typedef {RowBase & { kind: "pulls-none", scope: import("./github.js").Scope }} PullsNoneRow  The scope has no open pull request. */
+/**
+ * @typedef {RowBase & { kind: "pulls-none", scope: import("./github.js").Scope, elsewhere: boolean }} PullsNoneRow
+ *   No pull request of the scope has a row of its own: it has none open, or, when `elsewhere`, each is listed with its space or branch.
+ */
 
 /** @typedef {RowBase & { kind: "new", name: string, base: string, problem: string | null }} NewRow  `name` is empty until one is typed. */
 
@@ -442,12 +445,23 @@ export function homeView({ repo, live, filter, highlight, changes, base, pulls, 
   }
   const branchRows = branches.filter((row) => row.pull === null || !listed.has(row.pull.number) || kept.branches.includes(row.key));
   const foundPulls = matching(pullRows, query, only);
+  const elsewhere = on !== null && on.lists[scope].numbers.length > 0;
   /** @type {Row[]} */
   const pullSection =
     pulls?.status === "off"
       ? [{ kind: "pulls-off", key: "pulls-off", title: `Off: ${offReason(pulls.off)}`, positions: [], score: 0, off: pulls.off }]
       : on !== null && name === "" && foundPulls.length === 0
-        ? [{ kind: "pulls-none", key: "pulls-none", title: `None in "${SCOPE_NAMES[scope]}".`, positions: [], score: 0, scope }]
+        ? [
+            {
+              kind: "pulls-none",
+              key: "pulls-none",
+              title: `${elsewhere ? "Nothing else" : "None"} in "${SCOPE_NAMES[scope]}".`,
+              positions: [],
+              score: 0,
+              scope,
+              elsewhere,
+            },
+          ]
         : capped(foundPulls, name === "" ? caps.pulls : null, "pulls", "pull requests");
   const problem = name === "" ? null : branchNameProblem(name);
   /** @type {Row[]} */

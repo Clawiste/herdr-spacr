@@ -3,7 +3,7 @@ import { TextView, h_flex, v_flex } from "gpui-base";
 import { age } from "../core/age.js";
 import { AUTH_ARGS } from "../core/github.js";
 import { layoutDrawing } from "./drawing.js";
-import { checkMark, reviewWord } from "./list.js";
+import { checkMark, homeWritten, reviewWord } from "./list.js";
 
 const REVIEW_STATES = { approved: "Approved", changes: "Changes requested", required: "Waiting for review" };
 const CHECK_STATES = { passed: "All passed", failed: "Some failed", running: "Running" };
@@ -115,15 +115,19 @@ export function commitLines(commits, palette, now) {
  * @param {import("../core/live.js").LiveAgent[]} preview.agents
  * @param {string | null} preview.defaultBranch
  * @param {string | null} preview.machine  The repo's machine.
- * @param {string | null} preview.home  The person's home folder on the repo's machine, shown as `~`; null when it is not known.
+ * @param {{ machine: string | null, folder: string } | null} preview.home  The person's home folder and its machine, shown as `~` in
+ *   that machine's paths; null when it is not known.
  * @param {import("./palette.js").Palette} preview.palette
  * @param {number} preview.now  In milliseconds.
  */
 export function previewPanel({ row, details, layout, agents, defaultBranch, machine, home, palette, now }) {
   /** @param {string} text */
   const line = (text) => div().flex_none().text_color(palette.muted).child(text);
-  /** @param {string} path */
-  const folder = (path) => line(home !== null && (path === home || path.startsWith(`${home}/`)) ? `~${path.slice(home.length)}` : path);
+  /**
+   * @param {string} path
+   * @param {string | null} on  The path's machine.
+   */
+  const folder = (path, on = machine) => line(homeWritten(path, home?.machine === on ? home.folder : null));
   /** @param {string} text */
   const label = (text) => div().flex_none().pt(6).text_size(11).text_color(palette.dim).child(text);
   /** @param {import("../core/github.js").PullRequest} pull */
@@ -157,7 +161,7 @@ export function previewPanel({ row, details, layout, agents, defaultBranch, mach
     case "repo": {
       const saved = row.savedAt === null ? null : age((now - row.savedAt) / 1000);
       content.push(
-        line(row.folder),
+        folder(row.folder, row.machine),
         line(`${row.machine === null ? "On this computer" : `On ${row.machine}`}${row.away ? " · can't reach it now" : ""}`),
         ...(row.defaultBranch === null ? [] : [label("Default branch"), line(row.defaultBranch)]),
         label("Saved"),
@@ -244,7 +248,15 @@ export function previewPanel({ row, details, layout, agents, defaultBranch, mach
       break;
     }
     case "pulls-none":
-      content.push(line(row.scope === "all" ? "This repository has no open pull request." : "Enter shows every open pull request."));
+      content.push(
+        line(
+          row.scope !== "all"
+            ? "Enter shows every open pull request."
+            : row.elsewhere
+              ? "Each open pull request is listed with its space or branch."
+              : "This repository has no open pull request.",
+        ),
+      );
       break;
     case "checkout": {
       content.push(

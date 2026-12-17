@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { parseConfig } from "../../mods/spacr/core/config.js";
+import { highlightedChild } from "../../mods/spacr/core/home.js";
 import { INITIAL_STATE, canChange, failureActions, lossOf, reduce, viewOf } from "../../mods/spacr/state/reducer.js";
 import { CLEAN, CONFIG, GITHUB, GITHUB_REPO, LIVE, NOW, PULLS, READY, REPO, SAVED, WITH_PULLS, branch } from "../support/samples.js";
 
@@ -522,7 +523,10 @@ describe("the failure sheet", () => {
     });
     expect(failed.effects).toEqual([{ kind: "read", folder: "/code/app", machine: null }]);
     expect(after(failed.state, "down")).toMatchObject({ effects: [], state: failed.state });
-    expect(after(failed.state, "back")).toMatchObject({ effects: [{ kind: "focus", field: "filter" }], state: { sheet: null } });
+    expect(after(failed.state, "back")).toMatchObject({
+      effects: [{ kind: "focus", field: "filter" }, { kind: "reveal" }],
+      state: { sheet: null },
+    });
   });
 
   test("Try again runs the same request again, in place of the space the failed try half made", () => {
@@ -655,7 +659,10 @@ describe("removing", () => {
       { kind: "checks", repo: REPO, checkout: { path: "/w/app/old", branch: "old", missing: false, locked: null }, engine: "git" },
     ]);
     expect(after(asked.state, "confirm", "confirm_loss")).toMatchObject({ effects: [], state: asked.state });
-    expect(after(asked.state, "back")).toMatchObject({ state: { sheet: null }, effects: [{ kind: "focus", field: "filter" }] });
+    expect(after(asked.state, "back")).toMatchObject({
+      state: { sheet: null },
+      effects: [{ kind: "focus", field: "filter" }, { kind: "reveal" }],
+    });
     expect(send(asked.state, { kind: "checks", path: "/elsewhere", checks: CLEAN }).state).toEqual(asked.state);
   });
 
@@ -936,7 +943,10 @@ describe("a new branch", () => {
     ]);
     const typed = after(send(HOME, { kind: "filter", text: "topic" }).state, "options");
     expect(typed.state.sheet).toEqual({ kind: "new-branch", name: "topic", base: "main", layout: null, basePicked: false });
-    expect(after(opened.state, "back")).toMatchObject({ state: { sheet: null }, effects: [{ kind: "focus", field: "filter" }] });
+    expect(after(opened.state, "back")).toMatchObject({
+      state: { sheet: null },
+      effects: [{ kind: "focus", field: "filter" }, { kind: "reveal" }],
+    });
   });
 
   test("a name that is taken leads to what has it instead of making a second one", () => {
@@ -1147,18 +1157,18 @@ describe("pull requests", () => {
     expect(send(sheet, { kind: "scope", scope: "all" }).state.scope).toBe("review");
   });
 
-  test("pull requests that arrive late move neither the highlight nor a row's section, until the person changes the list", () => {
+  test("the first answer since opening moves a branch row whose pull request is in the scope to Pull requests, once", () => {
     const reading = { ...ON_GITHUB, pulls: null, pullsAt: NOW, pullsReading: true, scope: null, highlight: "branch:fix/login" };
     expect(sections(reading).slice(1, 3)).toEqual([
       ["pulls", []],
       ["branches", ["fix/login", "origin/paging", "feat/index"]],
     ]);
     const arrived = send(reading, { kind: "pulls", pulls: READ });
-    expect(arrived.state).toMatchObject({ scope: "review", pullsReading: false, pulls: { ...READ, readAt: NOW } });
+    expect(arrived.state).toMatchObject({ scope: "review", pullsReading: false, pullsAnswered: true, pulls: { ...READ, readAt: NOW } });
     expect(viewOf(arrived.state, LIVE).highlighted).toMatchObject({ title: "fix/login", pull: { number: 398 } });
     expect(sections(arrived.state).slice(1, 3)).toEqual([
-      ["pulls", ["#401 Offline cache"]],
-      ["branches", ["fix/login", "origin/paging", "feat/index"]],
+      ["pulls", ["#401 Offline cache", "#409 Paging for search"]],
+      ["branches", ["fix/login", "feat/index"]],
     ]);
     expect(arrived.effects).toEqual([
       {
@@ -1173,16 +1183,93 @@ describe("pull requests", () => {
           pulls: { ...READ, readAt: NOW },
         },
       },
+      { kind: "reveal", child: highlightedChild(viewOf(arrived.state, LIVE)) },
     ]);
     const again = send(arrived.state, {
       kind: "pulls",
-      pulls: { ...READ, lists: { ...READ.lists, review: { numbers: [409], full: false } } },
+      pulls: { ...READ, lists: { ...READ.lists, review: { numbers: [409, 398], full: false } } },
     });
-    expect(sections(again.state)[1]).toEqual(["pulls", ["#401 Offline cache"]]);
-    expect(sections(send(again.state, { kind: "filter", text: "" }).state).slice(1, 3)).toEqual([
-      ["pulls", ["#409 Paging for search"]],
+    expect(sections(again.state).slice(1, 3)).toEqual([
+      ["pulls", ["#409 Paging for search", "#401 Offline cache"]],
       ["branches", ["fix/login", "feat/index"]],
     ]);
+    expect(sections(send(again.state, { kind: "filter", text: "" }).state).slice(1, 3)).toEqual([
+      ["pulls", ["#409 Paging for search", "#398 Fix login crash"]],
+      ["branches", ["feat/index"]],
+    ]);
+  });
+
+  test("a highlighted branch row stays under Branches on the first answer, so the highlight never jumps", () => {
+    const reading = { ...ON_GITHUB, pulls: null, pullsAt: NOW, pullsReading: true, scope: null, highlight: "branch:remote:origin/paging" };
+    const answered = send(reading, { kind: "pulls", pulls: READ });
+    const arrived = answered.state;
+    expect(sections(arrived).slice(1, 3)).toEqual([
+      ["pulls", ["#401 Offline cache"]],
+      ["branches", ["fix/login", "origin/paging", "feat/index"]],
+    ]);
+    expect(viewOf(arrived, LIVE).highlighted).toMatchObject({ kind: "branch", title: "origin/paging", pull: { number: 409 } });
+    expect(answered.effects).toContainEqual({ kind: "reveal", child: highlightedChild(viewOf(arrived, LIVE)) });
+  });
+
+  test("the answer scrolls to the highlight only on Home with no sheet up, so it never scrolls a page the person is not on", () => {
+    const reading = { ...ON_GITHUB, pulls: null, pullsAt: NOW, pullsReading: true, scope: null, highlight: "branch:remote:origin/paging" };
+    /** @param {import("../../mods/spacr/state/reducer.js").State} state */
+    const reveals = (state) => send(state, { kind: "pulls", pulls: READ }).effects.filter((effect) => effect.kind === "reveal");
+    expect(reveals(reading)).toHaveLength(1);
+    expect(reveals({ ...reading, page: { kind: "repos", filter: "", highlight: null } })).toEqual([]);
+    expect(reveals({ ...reading, sheet: { kind: "keys", filter: "" } })).toEqual([]);
+  });
+
+  test("pull requests that arrive under a sheet scroll to the highlight once the sheet closes", () => {
+    const reading = { ...ON_GITHUB, pulls: null, pullsAt: NOW, pullsReading: true, scope: null, highlight: "branch:remote:origin/paging" };
+    const arrived = send({ ...reading, sheet: { kind: "keys", filter: "" } }, { kind: "pulls", pulls: READ }).state;
+    expect(after(arrived, "back").effects).toEqual([
+      { kind: "focus", field: "filter" },
+      { kind: "reveal", child: highlightedChild(viewOf({ ...arrived, sheet: null }, LIVE)) },
+    ]);
+  });
+
+  test("after the first answer a changed scope or filter forgets the kept rows, and the next answer moves nothing again", () => {
+    const answered = send({ ...ON_GITHUB, pullsReading: true }, { kind: "pulls", pulls: READ }).state;
+    const scoped = send(answered, { kind: "scope", scope: "mine" }).state;
+    expect(scoped).toMatchObject({ kept: { pulls: [], branches: [] }, pullsAnswered: true });
+    expect(sections(scoped).slice(1, 3)).toEqual([
+      ["pulls", ["#398 Fix login crash"]],
+      ["branches", ["origin/paging", "feat/index"]],
+    ]);
+    const mine = { ...READ, lists: { ...READ.lists, mine: { numbers: [398, 409], full: false } } };
+    expect(sections(send(scoped, { kind: "pulls", pulls: mine }).state).slice(1, 3)).toEqual([
+      ["pulls", ["#398 Fix login crash"]],
+      ["branches", ["origin/paging", "feat/index"]],
+    ]);
+    const typed = send(send(answered, { kind: "filter", text: "x" }).state, { kind: "filter", text: "" }).state;
+    expect(typed).toMatchObject({ kept: { pulls: [], branches: [] }, pullsAnswered: true });
+  });
+
+  test("with saved pull requests on screen first, the fresh answer is the first one, and a switch to another repo starts over", () => {
+    const saved = {
+      repo: GITHUB_REPO,
+      readAt: 1000,
+      fetchedAt: 900,
+      branchRows: 5,
+      pullRows: 5,
+      pullScope: /** @type {const} */ ("review"),
+      pulls: { ...PULLS, lists: { ...PULLS.lists, review: { numbers: [401], full: false } }, readAt: NOW - 120_000 },
+    };
+    const opened = send({ ...INITIAL_STATE, preview: false }, { kind: "opened", saved, known: [] }).state;
+    expect(opened.pullsAnswered).toBe(false);
+    const read = send(opened, { kind: "read", repo: GITHUB_REPO, folder: "/code/app", config: CONFIG, problems: [], repoFile: null }).state;
+    expect(sections(read).slice(1, 3)).toEqual([
+      ["pulls", ["#401 Offline cache"]],
+      ["branches", ["fix/login", "origin/paging", "feat/index"]],
+    ]);
+    const fresh = send(read, { kind: "pulls", pulls: READ }).state;
+    expect(sections(fresh).slice(1, 3)).toEqual([
+      ["pulls", ["#401 Offline cache", "#409 Paging for search"]],
+      ["branches", ["fix/login", "feat/index"]],
+    ]);
+    const switched = send(fresh, { kind: "switched", folder: "/srv/api", machine: null, saved: null }).state;
+    expect(switched).toMatchObject({ pullsAnswered: false, kept: { pulls: [], branches: [] } });
   });
 
   test("Enter on a pull request creates its space through gh; a highlighted branch with one creates from the branch", () => {
@@ -1234,12 +1321,16 @@ describe("pull requests", () => {
     const opened = after(on(offState, "pulls-off"), "confirm");
     expect(opened.state.sheet).toEqual({ kind: "pulls-off", off, machine: null });
     expect(send(offState, { kind: "row-clicked", key: "pulls-off", clicks: 1 }).state.sheet).toEqual(opened.state.sheet);
-    expect(after(opened.state, "back")).toMatchObject({ state: { sheet: null }, effects: [{ kind: "focus", field: "filter" }] });
+    expect(after(opened.state, "back")).toMatchObject({
+      state: { sheet: null },
+      effects: [{ kind: "focus", field: "filter" }, { kind: "reveal" }],
+    });
     const again = after(opened.state, "confirm");
     expect(again.state).toMatchObject({ sheet: null, reading: NOW });
     expect(again.effects).toEqual([
       { kind: "read", folder: "/code/app", machine: null },
       { kind: "focus", field: "filter" },
+      { kind: "reveal", child: highlightedChild(viewOf(again.state, LIVE)) },
     ]);
     const read = send(again.state, { kind: "read", repo: GITHUB_REPO, folder: "/code/app", config: CONFIG, problems: [], repoFile: null });
     expect(read.effects.at(-1)).toEqual({ kind: "pulls", github: GITHUB, machine: null, limit: 100 });
@@ -1282,7 +1373,9 @@ describe("pull requests", () => {
   test("each read of the pull requests keeps the rows where they were once, not once more per read", () => {
     const first = send(ON_GITHUB, { kind: "pulls", pulls: READ }).state;
     expect(first.kept.pulls).toEqual([401, 409]);
-    expect(send(first, { kind: "pulls", pulls: READ }).state.kept).toEqual(first.kept);
+    const second = send(first, { kind: "pulls", pulls: READ }).state;
+    expect(second.kept).toEqual({ pulls: [401, 409], branches: ["branch:fix/login", "branch:feat/index"] });
+    expect(send(second, { kind: "pulls", pulls: READ }).state.kept).toEqual(second.kept);
   });
 
   test("a preview read that never answered is asked for again once the repo is read again; one that answered is kept", () => {
@@ -1296,11 +1389,18 @@ describe("pull requests", () => {
   test("refresh forgets where rows were kept and what was read for the previews, and reads the pull requests again", () => {
     const kept = {
       ...ON_GITHUB,
+      pullsAnswered: true,
       kept: { pulls: [398], branches: [] },
       details: { "pull:401": { kind: /** @type {const} */ ("pull"), body: "", checks: [] } },
     };
     const refreshed = after(kept, "refresh");
-    expect(refreshed.state).toMatchObject({ fetching: true, kept: { pulls: [], branches: [] }, pullsAt: null, details: {} });
+    expect(refreshed.state).toMatchObject({
+      fetching: true,
+      kept: { pulls: [], branches: [] },
+      pullsAt: null,
+      pullsAnswered: false,
+      details: {},
+    });
     expect(refreshed.effects).toEqual([{ kind: "fetch", repo: GITHUB_REPO }]);
     const fetched = send(refreshed.state, { kind: "fetched" });
     expect(fetched.effects.at(-1)).toEqual({ kind: "read", folder: "/code/app", machine: null });
@@ -1478,7 +1578,10 @@ describe("layouts", () => {
       progress: { step: "checkout", done: ["plan"], layout: "review", title: "Creating a space for feat/index" },
     });
     expect(send(asking, { kind: "whole-file" }).state.sheet).toMatchObject({ kind: "approval", whole: true });
-    expect(after(asking, "back")).toMatchObject({ state: { sheet: null, progress: null }, effects: [{ kind: "focus", field: "filter" }] });
+    expect(after(asking, "back")).toMatchObject({
+      state: { sheet: null, progress: null },
+      effects: [{ kind: "focus", field: "filter" }, { kind: "reveal" }],
+    });
   });
 
   test("Skip makes the space again without the repo file, and from the rules' pick, not the layout the file gave", () => {
@@ -1645,7 +1748,7 @@ describe("the repo page", () => {
     const late = [
       { kind: "read", repo: REPO, folder: "/code/app", config: CONFIG, problems: [], repoFile: null },
       { kind: "read-failed", folder: "/code/app", failure },
-      { kind: "home", home: "/home/me" },
+      { kind: "home", home: { machine: null, folder: "/home/me" } },
       { kind: "fetched" },
       { kind: "fetch-failed", failure },
       { kind: "pulls", pulls: { status: "off", off: { reason: "not-github" } } },
@@ -1753,7 +1856,10 @@ describe("the keys sheet", () => {
     expect(send(shown.state, { kind: "keys-filter", text: "repo" }).state.sheet).toEqual({ kind: "keys", filter: "repo" });
     expect(after(shown.state, "down", "remove", "repos", "fold")).toMatchObject({ effects: [], state: shown.state });
     for (const command of /** @type {const} */ (["keys", "back", "confirm"])) {
-      expect(after(shown.state, command)).toMatchObject({ state: { sheet: null }, effects: [{ kind: "focus", field: "filter" }] });
+      expect(after(shown.state, command)).toMatchObject({
+        state: { sheet: null },
+        effects: [{ kind: "focus", field: "filter" }, { kind: "reveal" }],
+      });
     }
   });
 

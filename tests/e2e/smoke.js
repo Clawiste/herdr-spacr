@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { chmod, cp, mkdir, readFile, readdir, realpath, rm, symlink, writeFile } from "node:fs/promises";
-import { homedir } from "node:os";
+import { cpus, homedir, loadavg } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { approvalsText, fingerprint, parseApprovals } from "../../mods/spacr/core/approval.js";
 import { STAND_IN_GH, checkRun, writeGhAnswers } from "../support/gh.js";
@@ -212,7 +212,7 @@ function git(folder, ...args) {
  * they caught up is to ask them again.
  *
  * @template T
- * @param {string} what
+ * @param {string | (() => string)} what  Worded when the wait times out.
  * @param {() => Promise<T | undefined>} look
  * @returns {Promise<T>}
  */
@@ -223,7 +223,9 @@ async function until(what, look) {
     if (found !== undefined) {
       return found;
     }
-    assert.ok(Date.now() < deadline, `Timed out waiting for ${what}.`);
+    if (Date.now() >= deadline) {
+      assert.fail(`Timed out waiting for ${typeof what === "string" ? what : what()}.`);
+    }
     await Bun.sleep(POLL_MS);
   }
 }
@@ -305,9 +307,17 @@ async function openSpacr(shot, banner = false) {
   await app("do", "mod.open", "--name", "spacr");
   const asked = gitAsked(since, "worktree list");
   await until(
-    "spacr to ask git for the repo's checkouts. It asks nothing before its first frame, so either the test window is not " +
-      "being drawn (another app is full screen on the active desktop, or the display sleeps: leave full screen, keep the " +
-      "display awake) or this machine is too busy",
+    () => {
+      const [load = 0] = loadavg();
+      const busy = `this machine is too busy (1-minute load ${load.toFixed(1)})`;
+      const undrawn =
+        "the test window is not being drawn (another app is full screen on the active desktop, or the display sleeps: leave " +
+        "full screen, keep the display awake)";
+      return (
+        "spacr to ask git for the repo's checkouts. It asks nothing before its first frame, so " +
+        (load >= cpus().length ? `${busy}: run it again once it is quiet; or ${undrawn}` : `either ${undrawn} or ${busy}`)
+      );
+    },
     async () => ((await asked()) ? true : undefined),
   );
   await ran("spacr to read the repo", since, ...READ);
@@ -1126,9 +1136,14 @@ async function pullRequests() {
   for (const owner of ["acme", "mkay"]) {
     await git(folder, "config", `url.${join(HUB, owner)}/.insteadOf`, `https://github.com/${owner}/`);
   }
-  // Pushed after the clone, so the clone has neither: only the pull requests lead to them.
+  // Pushed after the clone. The same repo's branch is then fetched, as a real clone has it, so spacr lists it under
+  // Branches before gh answers and must then move it to Pull requests. The fork's is reached only through its pull request.
   await git(work, "switch", "--quiet", "--create", "feat/same");
   await git(work, "commit", "--quiet", "--allow-empty", "--message=same repo");
+  await git(work, "push", "--quiet", "origin", "feat/same", "feat/same:refs/pull/6/head");
+  await git(folder, "fetch", "--quiet", "origin");
+  // A commit the clone has not fetched, so the step that opens the pull request still proves spacr fetches its branch.
+  await git(work, "commit", "--quiet", "--allow-empty", "--message=same repo, not fetched yet");
   await git(work, "push", "--quiet", "origin", "feat/same", "feat/same:refs/pull/6/head");
   await git(work, "switch", "--quiet", "--create", "offline", "main");
   await git(work, "commit", "--quiet", "--allow-empty", "--message=from the fork");
@@ -1181,7 +1196,7 @@ async function pullRequests() {
   await mkdir(join(PR_HOME, "spacr"), { recursive: true });
   await cp(join(REPO, "mods/spacr"), join(PR_HOME, "mods/spacr"), { recursive: true });
   await writeFile(join(PR_HOME, "settings.json"), JSON.stringify({ ...LOOK, worktrees: { directory: TREES_LINK } }));
-  // Every scope, so both pull requests are listed; and no fetch, so the only way to their branches is through them.
+  // Every scope, so every pull request is listed; and no fetch, so the fork's branch is reached only through its pull request.
   await writeFile(
     join(PR_HOME, "spacr/config.json"),
     JSON.stringify({ version: 1, fetch: { interval_minutes: 0 }, pr: { default_scope: "all" } }),

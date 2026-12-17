@@ -6,7 +6,7 @@ import { INITIAL_STATE, viewOf } from "../../mods/spacr/state/reducer.js";
 import { screen } from "../../mods/spacr/ui/screen.js";
 import { approvalSheet, keyLabel } from "../../mods/spacr/ui/sheets.js";
 import { drawn } from "../support/kit.js";
-import { CLEAN, GITHUB_REPO, LIVE, NOW, PALETTE, PULLS, READY, REPO, SAVED, WITH_PULLS } from "../support/samples.js";
+import { CLEAN, GITHUB_REPO, LIVE, NOW, PALETTE, PULLS, READY, REPO, SAVED, WITH_PULLS, branch, pull } from "../support/samples.js";
 
 /** @type {import("../../mods/spacr/core/git.js").Commit[]} */
 const COMMITS = [
@@ -191,6 +191,170 @@ const FAR_AWAY = {
   outcome: { kind: "not-run", reason: "machine-unreachable", why: "no route to host" },
 };
 
+/**
+ * The repo with names longer than a row has room for: the space the person is
+ * in, a local branch and a remote-only one, each with a pull request outside
+ * the scope, and the person's own pull requests.
+ *
+ * @type {import("../../mods/spacr/state/reducer.js").State & { source: { status: "ready" } }}
+ */
+const LONG_NAMES = {
+  ...WITH_PULLS,
+  source: {
+    ...WITH_PULLS.source,
+    repo: {
+      ...GITHUB_REPO,
+      checkouts: [
+        { path: "/code/app", branch: "main", missing: false, locked: null },
+        { path: "/w/app/test-real-pr-check", branch: "test/real-pr-check", missing: false, locked: null },
+      ],
+      branches: [
+        branch("main", 500),
+        { ...branch("test/real-pr-check", 450), ahead: 1 },
+        branch("feature/very-long-branch-name-that-goes-on-and-on", 300),
+        branch("test/a-remote-only-branch-with-a-long-name", 250, "origin"),
+      ],
+    },
+  },
+  pulls: {
+    status: "on",
+    via: null,
+    lists: {
+      mine: { numbers: [1, 7], full: false },
+      review: { numbers: [], full: false },
+      all: { numbers: [1, 7, 12, 13], full: false },
+    },
+    pulls: [
+      pull(1, "Test: real pull request check (will be closed)", "test/real-pr-check", { author: "dana", checks: "failed" }),
+      pull(7, "A pull request whose title is far longer than any row has room for", "elsewhere", { author: "dana" }),
+      pull(12, "Long branch", "feature/very-long-branch-name-that-goes-on-and-on", { checks: "passed", review: "approved" }),
+      pull(13, "Remote branch", "test/a-remote-only-branch-with-a-long-name", { checks: "failed" }),
+    ],
+    readAt: NOW,
+  },
+  scope: "mine",
+  changes: { "/w/app/test-real-pr-check": { changed: 1, untracked: 0 } },
+};
+
+/** @type {import("../../mods/spacr/core/live.js").Live} */
+const IN_LONG_SPACE = {
+  ...LIVE,
+  spaces: [
+    {
+      id: "s-main",
+      name: "app",
+      machine: null,
+      folder: "/code/app",
+      branch: "main",
+      active: false,
+      status: null,
+      tabs: [{ id: "t-main" }],
+    },
+    {
+      id: "s-pr",
+      name: "test-real-pr-check",
+      machine: null,
+      folder: "/w/app/test-real-pr-check",
+      branch: "test/real-pr-check",
+      active: true,
+      status: null,
+      tabs: [{ id: "t-pr" }],
+    },
+  ],
+  panes: [{ pane: "p-pr", tab: "t-pr", terminal: "t3", cwd: "/w/app/test-real-pr-check", name: null, focused: true }],
+  agents: [],
+  running: ["t3"],
+  focused: { space: "s-pr" },
+};
+
+test("a narrow dialog too wide for the compact cells gives long names the room the full cells leave them", () => {
+  expect(draw({ ...LONG_NAMES, width: 620, preview: false }, IN_LONG_SPACE)).toMatchSnapshot();
+});
+
+/**
+ * Repos at home, under it, beside it in a folder whose name only starts like
+ * it, outside it, and on another machine, whose home folder is not known.
+ * @type {import("../../mods/spacr/core/repos.js").KnownRepo[]}
+ */
+const AROUND_HOME = /** @type {[string, string | null][]} */ ([
+  ["/Users/ada/work/client/app", null],
+  ["/Users/ada/oss/app", null],
+  ["/Users/ada/notes", null],
+  ["/Users/ada2/x/tools", null],
+  ["/srv/web", null],
+  ["/Users/ada/api", "far"],
+]).map(([main, machine]) => ({
+  machine,
+  main,
+  name: main.slice(main.lastIndexOf("/") + 1),
+  defaultBranch: "main",
+  readAt: NOW - 3_600_000,
+  folders: [main],
+}));
+
+/**
+ * @param {string} main
+ * @param {string | null} machine
+ */
+const repoKey = (main, machine = null) => `repo:${JSON.stringify([machine, main])}`;
+
+describe("the repo page writes the home folder as ~", () => {
+  /** @param {Partial<import("../../mods/spacr/state/reducer.js").State>} changed */
+  const page = (changed) => ({
+    ...READY,
+    width: 960,
+    home: { machine: null, folder: "/Users/ada" },
+    page: /** @type {const} */ ({ kind: "repos", filter: "", highlight: null }),
+    known: AROUND_HOME,
+    scans: {
+      "": /** @type {const} */ ({ status: "read", folders: AROUND_HOME.filter((repo) => repo.machine === null).map((repo) => repo.main) }),
+    },
+    ...changed,
+  });
+
+  test.each([
+    ["open", true],
+    ["closed", false],
+  ])("with the preview %s, each repo's folder is where it lives, so two of the same name are told apart", (_shown, preview) => {
+    const drawn = draw(page({ preview }), WITH_FAR);
+    for (const parent of ["~/work/client", "~/oss", "~", "/Users/ada2/x", "/srv", "/Users/ada"]) {
+      expect(drawn).toContain(`"${parent}"`);
+    }
+    expect(drawn).not.toContain('"~2/x"');
+    expect(drawn).toMatchSnapshot();
+  });
+
+  test("the preview shows the whole path, with ~ only on the machine whose home folder is known", () => {
+    const previewing = (highlight = "") => draw(page({ preview: true, page: { kind: "repos", filter: "", highlight } }), WITH_FAR);
+    expect(previewing(repoKey("/Users/ada/oss/app"))).toContain('"~/oss/app"');
+    expect(previewing(repoKey("/Users/ada/api", "far"))).toContain('"/Users/ada/api"');
+  });
+
+  test("the narrow dialog writes the highlighted repo's path under it the same way", () => {
+    const narrow = (highlight = "") => draw(page({ width: 560, preview: false, page: { kind: "repos", filter: "", highlight } }), WITH_FAR);
+    const oss = narrow(repoKey("/Users/ada/oss/app"));
+    expect(oss).toContain('"~/oss/app"');
+    expect(oss).toMatchSnapshot();
+    expect(narrow(repoKey("/Users/ada/api", "far"))).toContain('"/Users/ada/api"');
+  });
+
+  test("with no repo loaded, the home folder read on another machine shortens only that machine's repos", () => {
+    const drawn = draw(
+      page({
+        source: { status: "none", notice: "far could not be read." },
+        home: { machine: "far", folder: "/Users/ada" },
+        preview: true,
+        page: { kind: "repos", filter: "", highlight: repoKey("/Users/ada/api", "far") },
+      }),
+      WITH_FAR,
+    );
+    expect(drawn).toContain('"/Users/ada/oss"');
+    expect(drawn).not.toContain('"~/oss"');
+    expect(drawn).toContain('"~/api"');
+    expect(drawn).toMatchSnapshot();
+  });
+});
+
 describe.each([
   ["default", 960],
   ["narrow", 560],
@@ -229,6 +393,22 @@ describe.each([
   test("Home with no pull request in the scope says so and offers them all", () => {
     const none = { ...PULLS, lists: { ...PULLS.lists, review: { numbers: [], full: false } } };
     expect(draw({ ...WITH_PULLS, width, pulls: none })).toMatchSnapshot();
+  });
+
+  test("Home whose pull requests in the scope are all listed with their spaces says nothing else is in it", () => {
+    const spaced = { ...PULLS, lists: { ...PULLS.lists, mine: { numbers: [412], full: false } } };
+    expect(draw({ ...WITH_PULLS, width, pulls: spaced, scope: "mine" })).toMatchSnapshot();
+  });
+
+  test.each([
+    ["open", true],
+    ["closed", false],
+  ])("long names with the preview %s keep the room the row's cells leave them, and end in …", (_shown, preview) => {
+    expect(draw({ ...LONG_NAMES, width, preview }, IN_LONG_SPACE)).toMatchSnapshot();
+  });
+
+  test("a long name with letters the filter matched keeps their colour and is cut off without …", () => {
+    expect(draw({ ...LONG_NAMES, width, filter: "longer" }, IN_LONG_SPACE)).toMatchSnapshot();
   });
 
   test("the preview of a pull request shows its branch, checks, review and description in Markdown", () => {
@@ -686,10 +866,16 @@ describe("what the texts say", () => {
   const previewOf = (path) => ({ ...READY, preview: true, highlight: `checkout:${path}` });
 
   test("the preview shows the person's home folder as ~, and only a folder that is inside it", () => {
-    expect(draw({ ...previewOf("/w/app/feat-export"), home: "/w" })).toContain('"~/app/feat-export"');
-    expect(draw({ ...previewOf("/w/app/feat-export"), home: "/w/app/feat" })).toContain('"/w/app/feat-export"');
+    expect(draw({ ...previewOf("/w/app/feat-export"), home: { machine: null, folder: "/w" } })).toContain('"~/app/feat-export"');
+    expect(draw({ ...previewOf("/w/app/feat-export"), home: { machine: null, folder: "/w/app/feat" } })).toContain('"/w/app/feat-export"');
     expect(
-      draw({ ...READY, preview: true, home: "/w", filter: "topic", details: { "new:topic": { kind: "planned", path: "/w/app/topic" } } }),
+      draw({
+        ...READY,
+        preview: true,
+        home: { machine: null, folder: "/w" },
+        filter: "topic",
+        details: { "new:topic": { kind: "planned", path: "/w/app/topic" } },
+      }),
     ).toContain('"~/app/topic"');
   });
 

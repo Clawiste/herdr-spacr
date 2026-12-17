@@ -16,7 +16,7 @@ import {
   wantedOf,
 } from "../state/reducer.js";
 import { chip, primaryButton, secondaryButton, waitingButton } from "./buttons.js";
-import { dialogFrame } from "./frame.js";
+import { FRAME_PADDING, dialogFrame } from "./frame.js";
 import { filterList } from "./list.js";
 import { previewPanel } from "./preview.js";
 import {
@@ -35,6 +35,10 @@ import {
 
 const WAITING_AFTER_MS = 2000;
 const PROGRESS_AFTER_MS = 500;
+const PREVIEW_GAP = 12;
+// Below this list width, the full cells of a remote branch row with a pull request (about 430 pt with the row's padding
+// and gaps) would leave its name about 120 pt.
+const COMPACT_BELOW = 560;
 const ROOTS_EXAMPLE = ["{", '  "roots": ["~/code"],', '  "machines": { "nas": { "roots": ["/srv/code"] } }', "}"];
 
 /**
@@ -202,6 +206,9 @@ export function screen({
     ];
   };
 
+  const previewed = !((ready === null && onPage?.kind !== "repos") || onPage?.kind === "base" || !previewShown(state));
+  const inner = state.width - 2 * FRAME_PADDING;
+  const listWidth = previewed && !narrow ? (inner - PREVIEW_GAP) / 2 : inner;
   const list = filterList({
     view,
     filtering: (onPage === null ? filter : onPage.filter) !== "",
@@ -209,6 +216,8 @@ export function screen({
     scroll,
     palette,
     narrow,
+    compact: listWidth < COMPACT_BELOW,
+    home: state.home,
     now,
     empty:
       onPage?.kind === "repos" && view.total === 0
@@ -253,21 +262,21 @@ export function screen({
     onFold,
     onRescan,
   });
-  const preview =
-    (ready === null && onPage?.kind !== "repos") || onPage?.kind === "base" || !previewShown(state)
-      ? null
-      : previewPanel({
-          row,
-          details,
-          layout: layoutShown(state, row),
-          agents: live.agents,
-          defaultBranch: ready?.repo.defaultBranch ?? null,
-          machine: ready?.repo.machine ?? null,
-          home: state.home,
-          palette,
-          now,
-        });
-  const shown = preview === null ? list : narrow ? preview : h_flex().flex_1().min_h(0).gap(12).items_stretch().child(list).child(preview);
+  const preview = !previewed
+    ? null
+    : previewPanel({
+        row,
+        details,
+        layout: layoutShown(state, row),
+        agents: live.agents,
+        defaultBranch: ready?.repo.defaultBranch ?? null,
+        machine: ready?.repo.machine ?? null,
+        home: state.home,
+        palette,
+        now,
+      });
+  const shown =
+    preview === null ? list : narrow ? preview : h_flex().flex_1().min_h(0).gap(PREVIEW_GAP).items_stretch().child(list).child(preview);
   const notice = source.status === "none" ? div().flex_none().text_color(palette.muted).child(source.notice) : null;
   const body =
     onPage?.kind === "repos"

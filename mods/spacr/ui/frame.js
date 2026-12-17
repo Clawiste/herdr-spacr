@@ -2,6 +2,8 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { chip, spinner } from "./buttons.js";
 
+export const FRAME_PADDING = 16;
+
 /**
  * The dialog's frame: who it is about on top, the screen in the middle, hints
  * and the buttons at the bottom, and a sheet over all of it.
@@ -108,7 +110,7 @@ export function dialogFrame({
     .id("spacr")
     .relative()
     .size_full()
-    .p(16)
+    .p(FRAME_PADDING)
     .gap(10)
     .bg(palette.popover)
     .text_size(13)

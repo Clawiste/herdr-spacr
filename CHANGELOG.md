@@ -8,7 +8,10 @@ Every release of spacr, newest first. Spacr follows [semantic versioning](https:
 The first release. Tested with Herdr app 0.1.21, herdr-core 0.1.23 and Worktrunk 0.81.0, on macOS.
 
 - One dialog, opened with a key of your own (`cmd-o` suggested) or from the command palette, that lists a repo's spaces,
-  pull requests and branches, filtered as you type.
+  pull requests and branches, filtered as you type. Rows stay in their section while you look at them. When the pull
+  requests first arrive, a branch that has one moves up to them, unless it is highlighted. When the list is narrow, as
+  beside the preview, branch rows drop the author, and every row shows the review as one letter, so names keep their
+  room; a name cut short ends in "…", unless the filter coloured letters in it.
 - Go to a space, open one on a checkout that has none, or make one from a local branch, a branch that is only on a remote, a
   pull request (forks included) or a new branch off a base you pick. A branch that already has a space never gets a second.
 - Layouts in JSON: tabs, even splits, a folder per pane, typed commands, and agents with a first message built from the

@@ -47,6 +47,7 @@ function lead(row, palette) {
  * @param {import("../core/home.js").Row} row
  * @param {import("./palette.js").Palette} palette
  * @returns {import("gpui-kit").Element}  The row's title, with the letters the filter matched in the accent colour and a pull request's number in its own.
+ *   One that does not fit ends in "…", unless it has matched letters: those are cut off without it.
  */
 function title(row, palette) {
   const dim =
@@ -57,10 +58,21 @@ function title(row, palette) {
     (row.kind === "new" && row.problem !== null) ||
     (row.kind === "repo" && row.away);
   const numbered = row.kind === "pull" ? `#${String(row.pull.number)}`.length : 0;
+  const plainColor = dim ? palette.dim : palette.foreground;
+  if (row.positions.length === 0) {
+    return h_flex()
+      .flex_1()
+      .min_w(0)
+      .whitespace_nowrap()
+      .children([
+        ...(numbered === 0 ? [] : [div().flex_none().text_color(palette.ansi4).child(row.title.slice(0, numbered))]),
+        div().flex_1().min_w(0).truncate().text_color(plainColor).child(row.title.slice(numbered)),
+      ]);
+  }
   /** @type {{ text: string, color: import("./palette.js").Color }[]} */
   const runs = [];
   for (let index = 0; index < row.title.length; index += 1) {
-    const plain = index < numbered ? palette.ansi4 : dim ? palette.dim : palette.foreground;
+    const plain = index < numbered ? palette.ansi4 : plainColor;
     const color = row.positions.includes(index) ? palette.accent : plain;
     const last = runs.at(-1);
     if (last?.color === color) {
@@ -93,6 +105,15 @@ function tag(word, palette) {
  */
 function cell(width, text, color) {
   return div().w(width).flex_none().truncate().text_size(11).text_color(color).child(text);
+}
+
+/**
+ * @param {string} path
+ * @param {string | null} home  The person's home folder on the path's machine; null when it is not known.
+ * @returns {string}  The path with the home folder written as `~`, when it is in it.
+ */
+export function homeWritten(path, home) {
+  return home !== null && (path === home || path.startsWith(`${home}/`)) ? `~${path.slice(home.length)}` : path;
 }
 
 /**
@@ -136,24 +157,26 @@ function pullCells(pull, numbered, palette, narrow) {
  * @param {import("../core/home.js").Row} row
  * @param {object} look
  * @param {import("./palette.js").Palette} look.palette
- * @param {boolean} look.narrow
+ * @param {boolean} look.narrow  Whether the dialog is narrow: a repo row shows only its spaces; the highlighted one's path goes under it.
+ * @param {boolean} look.compact  Whether the list is too narrow for every cell.
+ * @param {string | null} look.home  The person's home folder on a repo row's machine; null when it is not known.
  * @param {number} look.now  In milliseconds.
  * @returns {import("gpui-kit").Element[]}  The cells at the row's right end. Each has a fixed width, so a value that arrives late moves nothing.
  */
-function cells(row, { palette, narrow, now }) {
+function cells(row, { palette, narrow, compact, home, now }) {
   switch (row.kind) {
     case "branch":
       return [
         ...(row.remote === null ? [] : [tag("remote", palette)]),
-        ...(narrow ? [] : [cell(110, row.author, palette.dim)]),
+        ...(compact ? [] : [cell(110, row.author, palette.dim)]),
         cell(44, age(now / 1000 - row.committedAt), palette.dim),
-        ...pullCells(row.pull, true, palette, narrow),
+        ...pullCells(row.pull, true, palette, compact),
       ];
     case "pull":
       return [
         ...(row.pull.fork ? [tag("fork", palette)] : []),
-        cell(narrow ? 60 : 110, row.pull.author, palette.dim),
-        ...pullCells(row.pull, false, palette, narrow),
+        cell(compact ? 60 : 110, row.pull.author, palette.dim),
+        ...pullCells(row.pull, false, palette, compact),
       ];
     case "pulls-off":
       return [div().flex_none().text_size(11).text_color(palette.accent).child("Details")];
@@ -168,9 +191,10 @@ function cells(row, { palette, narrow, now }) {
       const spaces = row.spaces.length === 0 ? "" : row.spaces.length === 1 ? "1 space" : `${String(row.spaces.length)} spaces`;
       const old = row.savedAt === null ? null : age((now - row.savedAt) / 1000);
       const saved = row.reading ? "reading…" : old === null ? "" : old === "now" ? "saved just now" : `saved ${old} ago`;
+      const parent = homeWritten(row.folder.slice(0, row.folder.lastIndexOf("/")) || "/", home);
       return narrow
         ? [cell(64, spaces, palette.dim)]
-        : [cell(140, row.folder, palette.dim), cell(64, spaces, palette.dim), cell(100, saved, palette.dim)];
+        : [cell(140, parent, palette.dim), cell(64, spaces, palette.dim), ...(compact ? [] : [cell(100, saved, palette.dim)])];
     }
     case "layout":
       return [
@@ -196,7 +220,7 @@ function cells(row, { palette, narrow, now }) {
     ...(row.missing ? [div().flex_none().text_size(11).text_color(palette.ansi3).child("missing")] : []),
     cell(14, dirty ? "✎" : "", palette.ansi3),
     cell(56, sides, palette.dim),
-    ...pullCells(row.pull, true, palette, narrow),
+    ...pullCells(row.pull, true, palette, compact),
     status,
   ];
 }
@@ -328,6 +352,9 @@ function header(section, { scope, palette, narrow, onScope, onFold, onRescan }) 
  * @param {import("gpui-base").ScrollHandle} list.scroll
  * @param {import("./palette.js").Palette} list.palette
  * @param {boolean} list.narrow
+ * @param {boolean} list.compact  Whether the list is too narrow for every cell: rows draw the narrow layout's cells.
+ * @param {{ machine: string | null, folder: string } | null} list.home  The person's home folder and its machine, written as `~` in the
+ *   paths of that machine's repos; null when it is not known.
  * @param {number} list.now  In milliseconds.
  * @param {import("gpui-kit").Element | null} list.empty  Shown under the rows, when there are none to filter.
  * @param {string | null} list.hovered  The key of the row under the pointer.
@@ -346,6 +373,8 @@ export function filterList({
   scroll,
   palette,
   narrow,
+  compact,
+  home,
   now,
   empty,
   hovered,
@@ -363,6 +392,7 @@ export function filterList({
       const highlighted = row.key === view.highlighted?.key;
       const shown = highlighted || row.key === hovered;
       const pathUnder = narrow && highlighted && row.kind === "repo";
+      const homeOnRow = row.kind === "repo" && home?.machine === row.machine ? home.folder : null;
       return h_flex()
         .id(`spacr-row-${row.key}`)
         .flex_none()
@@ -387,10 +417,10 @@ export function filterList({
                 .flex_1()
                 .min_w(0)
                 .child(title(row, palette))
-                .child(div().truncate().text_size(11).text_color(palette.dim).child(row.folder))
+                .child(div().truncate().text_size(11).text_color(palette.dim).child(homeWritten(row.folder, homeOnRow)))
             : title(row, palette),
         )
-        .children(cells(row, { palette, narrow, now }))
+        .children(cells(row, { palette, narrow, compact, home: homeOnRow, now }))
         .children(
           // Drawn on every row and seen only on the hovered and highlighted ones, so the cells never move.
           actionsOf(row).map((action) =>
