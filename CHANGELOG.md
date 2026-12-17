@@ -20,3 +20,4 @@ The first release. Tested with Herdr app 0.1.21, herdr-core 0.1.23 and Worktrunk
 - Repos and spaces on connected machines, with the repo page listing repos per machine.
 - A preview beside the list, F1 for every key, and a `spacr.<command>` for every action, which `keys.json` can rebind.
 - Config format 1, approvals file format 1.
+
