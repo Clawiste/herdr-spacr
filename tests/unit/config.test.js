@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { REPO_FILE_LIMIT, parseConfig } from "../../mods/spacr/core/config.js";
 
-// cspell:ignore reveiw
+// cspell:ignore reveiw wirte
 
 /** @param {unknown} layouts */
 function parseLayouts(layouts) {
@@ -36,6 +36,7 @@ test("no file gives the built-in settings: one layout of one plain pane, the rep
       roots: [],
       rootDepth: 3,
       machineRoots: {},
+      projects: [],
       newBranchBase: null,
       ownNewBranchBase: null,
       fetchIntervalMinutes: 5,
@@ -512,4 +513,97 @@ test("an engine, a root or a machine that cannot be used is reported by place, a
   expect(deep.config.rootDepth).toBe(3);
   expect(placed(deep.problems)).toEqual(["root_depth: must be a whole number from 1 to 6"]);
   expect(parseConfig(JSON.stringify({ root_depth: 6 })).config.rootDepth).toBe(6);
+});
+
+test("projects keep the order they are written in, with spacr's own layout and this computer unless they name others", () => {
+  const text = JSON.stringify({
+    projects: [
+      { name: "Setup", folder: "~" },
+      { name: "Notes", folder: "~/notes/", layout: "write", machine: "nas", description: "What I write down" },
+      { name: "Root", folder: "/" },
+    ],
+    layouts: { write: { tabs: [{ panes: [{ command: "nvim" }] }] } },
+  });
+  const { config, problems } = parseConfig(text);
+  expect(problems).toEqual([]);
+  expect(
+    config.projects.map(({ name, folder, machine, description, layout, place }) => [
+      name,
+      folder,
+      machine,
+      description,
+      layout.name,
+      place,
+    ]),
+  ).toEqual([
+    ["Setup", "~", null, null, "default", "projects[0]"],
+    ["Notes", "~/notes", "nas", "What I write down", "write", "projects[1]"],
+    ["Root", "/", null, null, "default", "projects[2]"],
+  ]);
+  expect(config.projects[1]?.layout.origin).toBe("user");
+});
+
+test("a project that cannot be used is reported by place with its fix, and only that project is skipped", () => {
+  const text = JSON.stringify({
+    projects: [
+      { name: "Setup", folder: "~", group: "home" },
+      "Notes",
+      { folder: "~/a" },
+      { name: "Bad\nname", folder: "~/b" },
+      { name: "Code", folder: "code" },
+      { name: "Lines", folder: "/a\nb" },
+      { name: "Typo", folder: "~/c", layout: "wirte" },
+      { name: "Moved", folder: "~/d", layout: "inside" },
+      { name: "Remote", folder: "~/e", machine: "" },
+      { name: "Said", folder: "~/f", description: "" },
+      { name: "Setup", folder: "~/g" },
+      { name: "Again", folder: "~/" },
+      { name: "There", folder: "~", machine: "nas" },
+      { name: "Kept", folder: "/srv/kept" },
+    ],
+    layouts: { write: { tabs: [{ panes: [{}] }] }, inside: { tabs: [{ panes: [{ cwd: "notes" }] }] } },
+  });
+  const { config, problems } = parseConfig(text);
+  expect(config.projects.map((project) => project.name)).toEqual(["Setup", "There", "Kept"]);
+  expect(problems.map(({ place, problem, fix }) => `${place}: ${problem} | ${fix}`)).toEqual([
+    "projects[0].group: is not a key spacr knows | remove it, or use one of: name, folder, layout, machine, description",
+    'projects[1]: must be an object | write "projects": [{ "name": "Setup", "folder": "~" }]',
+    'projects[2].name: must be a name, such as "Setup" | write "name": "Setup"',
+    "projects[3].name: must not hold a control character, such as a line break | write the name on one line",
+    'projects[4].folder: must be a full path, or ~, or start with ~/ for the home folder | write for example "~" or "/srv/notes"',
+    "projects[5].folder: must not hold a control character, such as a line break | write the folder's path on one line",
+    'projects[6].layout: no layout named "wirte" — did you mean "write"? | write one of: default, write, inside; a project can\'t use a layout from a repo\'s .spacr.json',
+    'projects[7].layout: "inside" starts its first pane in a folder of its own (cwd), and a project\'s space has to start in the project\'s folder | remove "cwd" from the first pane of its first tab, or name another layout',
+    'projects[8].machine: must be a machine\'s name, such as "nas" | leave it out for this computer',
+    'projects[9].description: must be text that is not empty | write the text, or remove "description"',
+    'projects[10].name: "Setup" is already the name of projects[0] | give each project its own name',
+    'projects[11].folder: is already the folder of projects[0] ("Setup") on this computer | one project per folder; Enter would open the same space for both',
+  ]);
+  expect(placed(parseConfig(JSON.stringify({ projects: { name: "Setup" } })).problems)).toEqual(["projects: must be a list of projects"]);
+  const remote = parseConfig(
+    JSON.stringify({
+      projects: [
+        { name: "A", folder: "/srv", machine: "nas" },
+        { name: "B", folder: "/srv", machine: "nas" },
+      ],
+    }),
+  );
+  expect(placed(remote.problems)).toEqual(['projects[1].folder: is already the folder of projects[0] ("A") on nas']);
+});
+
+test("a project's layout is spacr's own or the person's, never one a repo file defines under the same name", () => {
+  const user = JSON.stringify({
+    projects: [{ name: "Setup", folder: "~", layout: "dev" }],
+    layouts: { dev: { tabs: [{ name: "mine", panes: [{}] }] } },
+  });
+  const repo = JSON.stringify({ layouts: { dev: { tabs: [{ name: "theirs", panes: [{}] }] } } });
+  const { config, problems } = parseConfig(user, repo);
+  expect(problems).toEqual([]);
+  expect(config.projects[0]?.layout).toMatchObject({ origin: "user", layout: { tabs: [{ name: "mine" }] } });
+  expect(config.layouts.find((layout) => layout.name === "dev")?.origin).toBe("repo");
+  expect(placed(parseConfig(null, JSON.stringify({ projects: [] })).problems)).toEqual(["projects: is not something a repo file may set"]);
+  const moved = { default: { tabs: [{ panes: [{ cwd: "notes" }] }] } };
+  expect(placed(parseConfig(JSON.stringify({ projects: [{ name: "Setup", folder: "~" }], layouts: moved })).problems)).toEqual([
+    `projects[0]: "default" starts its first pane in a folder of its own (cwd), and a project's space has to start in the project's folder`,
+  ]);
 });

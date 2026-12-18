@@ -2,11 +2,12 @@ import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "
 import { chmod, mkdir, mkdtemp, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
+import { parseConfig } from "../../mods/spacr/core/config.js";
 import { LIST_FIELDS } from "../../mods/spacr/core/github.js";
 import { homeView, primaryAction } from "../../mods/spacr/core/home.js";
 import { spaceShowing, spacesShowing } from "../../mods/spacr/core/live.js";
 import { readConfig } from "../../mods/spacr/flows/config.js";
-import { createSpace, makeApproved } from "../../mods/spacr/flows/create.js";
+import { createSpace, makeApproved, openProject } from "../../mods/spacr/flows/create.js";
 import { gitEngine } from "../../mods/spacr/flows/git-engine.js";
 import { fetchRemotes, loadRepo, readChanges, readDetails } from "../../mods/spacr/flows/load.js";
 import { loadPulls } from "../../mods/spacr/flows/pulls.js";
@@ -2118,6 +2119,170 @@ describe.skipIf(!WT_INSTALLED)("the repo's own commands in worktrunk", () => {
     const removal = { repo: read, checkout, spaces: [], gone: false, force: true, branch: /** @type {const} */ ("keep") };
     expect(await removeSpace(app.flowHost(), worktrunkEngine, removal, QUIET, NEVER)).toEqual({ ok: true, value: null });
     expect(await exists(path)).toBe(false);
+  });
+});
+
+describe("opening a project's space", () => {
+  /** @type {string} */
+  let notes;
+
+  beforeAll(async () => {
+    notes = join(root, "notes");
+    await mkdir(join(notes, "web"), { recursive: true });
+    await mkdir(join(root, "home"), { recursive: true });
+    await mkdir(join(root, "box-home", "notes"), { recursive: true });
+  });
+
+  /**
+   * @param {Record<string, string>} written  The project as config.json writes it, with the test's layouts.
+   * @returns {import("../../mods/spacr/core/config.js").Project}
+   */
+  function project(written) {
+    /** @type {unknown} */
+    const laidOut = JSON.parse(LAYOUT);
+    const { layouts } = /** @type {{ layouts: unknown }} */ (laidOut);
+    const { config, problems } = parseConfig(JSON.stringify({ layouts, projects: [written] }));
+    const [parsed] = config.projects;
+    if (parsed === undefined) {
+      throw new Error(`The test project cannot be used: ${JSON.stringify(problems)}`);
+    }
+    return parsed;
+  }
+
+  test("a space is made in its folder, named after it and laid out as its layout says, and is shown; opening it again shows that space", async () => {
+    const app = fakeApp();
+    /** @type {string[]} */
+    const steps = [];
+    const notesProject = project({ name: "Notes", folder: notes });
+    expect(await openProject(app.flowHost(), notesProject, null, (step) => steps.push(step), NEVER)).toEqual({ ok: true, value: null });
+    expect(steps).toEqual(["plan", "space", "layout", "show"]);
+    expect(app.commands.find(({ name }) => name === "space.new")?.args).toEqual({
+      folder: notes,
+      tab: "code",
+      name: "Notes",
+      machine: "",
+      focus: false,
+    });
+    expect(app.live.spaces).toMatchObject([
+      { name: "Notes", folder: notes, machine: null, active: true, tabs: [{ name: "code" }, { name: "logs" }] },
+    ]);
+    const tabNames = new Map(app.live.spaces.flatMap((space) => space.tabs.map((tab) => [tab.id, tab.name])));
+    const { panes } = app.live;
+    expect(panes.map(({ tab, name, cwd, focused }) => ({ tab: tabNames.get(tab), name, cwd, focused }))).toEqual([
+      { tab: "code", name: "edit", cwd: notes, focused: true },
+      { tab: "logs", name: null, cwd: join(notes, "web"), focused: false },
+      { tab: "code", name: "web", cwd: notes, focused: false },
+      { tab: "code", name: null, cwd: notes, focused: false },
+    ]);
+    expect(app.hcCalls.map(([verb, terminal, line]) => [verb, panes.findIndex((pane) => pane.terminal === terminal), line])).toEqual([
+      ["send", 0, "nvim ."],
+      ["send", 2, `cd '${notes}/web' && make dev`],
+      ["send", 3, `cd '${notes}'`],
+    ]);
+
+    steps.length = 0;
+    expect(await openProject(app.flowHost(), notesProject, null, (step) => steps.push(step), NEVER)).toEqual({ ok: true, value: null });
+    expect(steps).toEqual(["plan", "show"]);
+    expect(app.live.spaces).toHaveLength(1);
+  });
+
+  test("a space the person opened in the folder counts as the project's, and is shown instead of a second one made", async () => {
+    const app = fakeApp();
+    const mine = await openSpace(app, notes);
+    expect(await openProject(app.flowHost(), project({ name: "Notes", folder: notes }), null, QUIET, NEVER)).toEqual({
+      ok: true,
+      value: null,
+    });
+    expect(app.live.spaces).toMatchObject([{ id: mine, active: true }]);
+    expect(app.commands.filter(({ name }) => name === "space.new")).toHaveLength(1);
+  });
+
+  test("a folder that is not there stops while planning, says how to fix it, and nothing is made", async () => {
+    const app = fakeApp();
+    expect(await openProject(app.flowHost(), project({ name: "Gone", folder: "~/gone" }), null, QUIET, NEVER)).toEqual({
+      ok: false,
+      error: {
+        step: "plan",
+        done: [],
+        failure: {
+          kind: "setting",
+          problem: "~/gone is not a folder on this computer",
+          fix: "make the folder, or change projects[0].folder in config.json, then try again",
+        },
+        made: null,
+      },
+    });
+    expect(app.programs).toContainEqual(["sh", "-c", 'test -d "$1"', "sh", join(root, "home", "gone")]);
+    expect(app.commands).toEqual([]);
+  });
+
+  test("a machine Herdr does not know stops while planning, before anything runs", async () => {
+    const app = fakeApp();
+    expect(await openProject(app.flowHost(), project({ name: "Far", folder: "/srv", machine: "nas" }), null, QUIET, NEVER)).toEqual({
+      ok: false,
+      error: {
+        step: "plan",
+        done: [],
+        failure: {
+          kind: "setting",
+          problem: "Herdr knows no machine named nas",
+          fix: "connect it in Herdr, or change projects[0].machine in config.json",
+        },
+        made: null,
+      },
+    });
+    expect(app.programs).toEqual([]);
+    expect(app.commands).toEqual([]);
+  });
+
+  test("on another machine, `~` is its home there and the space is made there; one out of reach fails as the program that could not run", async () => {
+    const app = fakeApp();
+    app.live.machines = [{ name: "box", away: false }];
+    app.machines.set("box", { ...ownHome(), HOME: join(root, "box-home") });
+    const boxNotes = project({ name: "Box notes", folder: "~/notes", machine: "box" });
+    expect(await openProject(app.flowHost(), boxNotes, null, QUIET, NEVER)).toEqual({ ok: true, value: null });
+    expect(app.commands.find(({ name }) => name === "space.new")?.args).toMatchObject({
+      folder: join(root, "box-home", "notes"),
+      name: "Box notes",
+      machine: "box",
+    });
+    expect(app.live.spaces).toMatchObject([{ machine: "box", folder: join(root, "box-home", "notes") }]);
+    app.outage = { kind: "not-run", reason: "machine-unreachable", why: "no route to host" };
+    expect(await openProject(app.flowHost(), boxNotes, null, QUIET, NEVER)).toMatchObject({
+      ok: false,
+      error: {
+        step: "plan",
+        failure: { kind: "program", invocation: { program: "sh", machine: "box" }, outcome: { reason: "machine-unreachable" } },
+      },
+    });
+  });
+
+  test("a space made at home that gives no folder is still found, as it is made and when it is opened again", async () => {
+    const app = fakeApp();
+    app.unnamedFolder = join(root, "home");
+    /** @type {string[]} */
+    const steps = [];
+    const setup = project({ name: "Setup", folder: "~" });
+    expect(await openProject(app.flowHost(), setup, null, (step) => steps.push(step), NEVER)).toEqual({ ok: true, value: null });
+    expect(app.live.spaces).toMatchObject([{ name: "Setup", folder: "", active: true }]);
+    steps.length = 0;
+    expect(await openProject(app.flowHost(), setup, null, (step) => steps.push(step), NEVER)).toEqual({ ok: true, value: null });
+    expect(steps).toEqual(["plan", "show"]);
+    expect(app.live.spaces).toHaveLength(1);
+  });
+
+  test("trying again over a half-made project space closes it and lays the space out anew", async () => {
+    const app = fakeApp();
+    app.refused.add("tab.new");
+    const notesProject = project({ name: "Notes", folder: notes });
+    const failed = await openProject(app.flowHost(), notesProject, null, QUIET, NEVER);
+    const made = failed.ok ? null : failed.error.made;
+    expect(made).toBe(app.live.spaces[0]?.id ?? "none");
+    app.refused.clear();
+    expect(await openProject(app.flowHost(), notesProject, made, QUIET, NEVER)).toEqual({ ok: true, value: null });
+    expect(app.commands.filter(({ name }) => name === "space.close").map(({ args }) => args)).toEqual([{ id: made, confirmed: true }]);
+    expect(app.live.spaces).toMatchObject([{ name: "Notes", tabs: [{ name: "code" }, { name: "logs" }] }]);
+    expect(app.live.spaces[0]?.id).not.toBe(made);
   });
 });
 

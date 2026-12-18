@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { moveHighlight, primaryAction } from "../../mods/spacr/core/home.js";
+import { projectFolder, projectSpaces } from "../../mods/spacr/core/live.js";
 import { machineState, parseFound, reposView, unlistedSpaces } from "../../mods/spacr/core/repos.js";
 import { LIVE, NOW } from "../support/samples.js";
 
@@ -27,6 +28,8 @@ function view(query = {}) {
     scans: {},
     repoOf: {},
     current: { machine: null, main: "/code/app" },
+    projects: [],
+    homes: { "": "/home/me" },
     filter: "",
     highlight: null,
     ...query,
@@ -92,7 +95,7 @@ test("the repos found under the roots follow the saved ones by name, and a space
   expect(listed(shown)[0]).toEqual([null, "fine", ["app", "beta", "tool", "zeta"]]);
   expect(shown.total).toBe(5);
   expect(shown.sections[0]?.rows.find((row) => row.title === "tool")).toMatchObject({ reading: true });
-  expect(unlistedSpaces(live, KNOWN)).toEqual([{ machine: null, folder: "/code/tool" }]);
+  expect(unlistedSpaces(live, KNOWN, [], {})).toEqual([{ machine: null, folder: "/code/tool" }]);
 });
 
 test("spaces in checkouts of one repo that no saved list has are one row once git has named their repo", () => {
@@ -143,7 +146,7 @@ test("a space in a folder under a saved repo's is that repo's only once git says
       { id: "s-lib", name: "lib", machine: null, folder: "/home/me/code/lib", branch: "dev", active: false, status: null, tabs: [] },
     ],
   };
-  expect(unlistedSpaces(live, known)).toEqual([{ machine: null, folder: "/home/me/code/lib" }]);
+  expect(unlistedSpaces(live, known, [], {})).toEqual([{ machine: null, folder: "/home/me/code/lib" }]);
   const asking = view({ live, known, repoOf: { "": { "/home/me/code/lib": null } } });
   expect(asking.sections[0]?.rows.map((row) => row.kind === "repo" && [row.title, row.spaces])).toEqual([
     ["me", []],
@@ -201,6 +204,78 @@ test("how a machine is doing follows its search, else what the app says of it", 
   expect(machineState({ status: "read", folders: [] }, true)).toEqual({ kind: "away", why: null });
   expect(machineState(failedWith({ kind: "not-run", reason: "machine-needs-login" }), false)).toEqual({ kind: "login" });
   expect(machineState(failedWith({ kind: "exited", code: 2, stdout: "", stderr: "find: bad" }), false)).toEqual({ kind: "failed" });
+});
+
+test("a project's spaces are those on its machine made in exactly its folder, the one the person is in first; with no home known, none are known when one is needed", () => {
+  /**
+   * @param {string} id
+   * @param {string | null} machine
+   * @param {string} folder
+   * @returns {import("../../mods/spacr/core/live.js").LiveSpace}
+   */
+  const space = (id, machine, folder) => ({ id, name: id, machine, folder, branch: null, active: false, status: null, tabs: [] });
+  /** @type {import("../../mods/spacr/core/live.js").Live} */
+  const live = {
+    ...WITH_FAR,
+    spaces: [
+      space("first", null, "/home/me"),
+      space("given-none", null, ""),
+      space("inside", null, "/home/me/notes"),
+      space("there", "far", "/home/me"),
+      space("focused", null, "/home/me"),
+    ],
+    focused: { space: "focused" },
+  };
+  /** @param {{ folder: string, machine: string | null }} project @param {string | null} home */
+  const ids = (project, home) => projectSpaces(live, project, home)?.map((each) => each.id) ?? null;
+  expect(ids({ folder: "~", machine: null }, "/home/me")).toEqual(["focused", "first", "given-none"]);
+  expect(ids({ folder: "/home/me", machine: null }, "/home/me")).toEqual(["focused", "first", "given-none"]);
+  expect(ids({ folder: "~/notes", machine: null }, "/home/me")).toEqual(["inside"]);
+  expect(ids({ folder: "~", machine: "far" }, "/home/me")).toEqual(["there"]);
+  expect(ids({ folder: "~", machine: null }, null)).toBeNull();
+  expect(ids({ folder: "/home/me", machine: null }, null)).toEqual(["focused", "first"]);
+  expect(ids({ folder: "/srv", machine: null }, null)).toBeNull();
+  expect(ids({ folder: "/home/me", machine: "far" }, null)).toEqual(["there"]);
+  expect(ids({ folder: "/srv", machine: null }, "/home/me")).toEqual([]);
+  expect(projectFolder("~/notes", "/home/far")).toBe("/home/far/notes");
+  expect(projectFolder("/srv/notes", "/home/far")).toBe("/srv/notes");
+});
+
+test("a space in git that is a project's is no repo of its own: git is not asked about it, and no repo row stands for it", () => {
+  /** @type {import("../../mods/spacr/core/live.js").Live} */
+  const live = {
+    ...WITH_FAR,
+    spaces: [{ id: "s-setup", name: "dots", machine: null, folder: "/home/me", branch: "main", active: false, status: null, tabs: [] }],
+  };
+  /** @type {import("../../mods/spacr/core/snapshot.js").SavedProject[]} */
+  const projects = [{ name: "Setup", folder: "~", machine: null, description: null, layout: "default" }];
+  expect(unlistedSpaces(live, [], projects, { "": "/home/me" })).toEqual([]);
+  expect(unlistedSpaces(live, [], projects, {})).toEqual([{ machine: null, folder: "/home/me" }]);
+  const shown = view({ live, known: [], projects, current: null });
+  expect(listed(shown)).toEqual([
+    [null, undefined, ["Setup"]],
+    [null, "fine", []],
+    ["box", "away", []],
+    ["far", "fine", []],
+  ]);
+  expect(shown.highlighted).toMatchObject({ kind: "project", title: "Setup", current: false, away: false, spaces: [{ id: "s-setup" }] });
+  expect(primaryAction(shown.highlighted)).toEqual({ kind: "go", space: "s-setup" });
+});
+
+test("a project on a machine the app cannot reach, or does not know, is away; one closed opens its space on Enter", () => {
+  /** @type {import("../../mods/spacr/core/snapshot.js").SavedProject[]} */
+  const projects = [
+    { name: "Box", folder: "/srv", machine: "box", description: null, layout: "default" },
+    { name: "Gone", folder: "/srv", machine: "gone", description: null, layout: "default" },
+    { name: "Far", folder: "/srv", machine: "far", description: null, layout: "default" },
+  ];
+  const rows = view({ projects, homes: { "": "/home/me", far: "/home/far" } }).sections[0]?.rows ?? [];
+  expect(rows.map((row) => row.kind === "project" && [row.title, row.away, row.unknown, row.spaces])).toEqual([
+    ["Box", true, false, []],
+    ["Gone", true, true, []],
+    ["Far", false, false, []],
+  ]);
+  expect(primaryAction(rows[2] ?? null)).toEqual({ kind: "project", name: "Far" });
 });
 
 test("the search's output names each repo once: the folder around a .git, or a .bare itself", () => {

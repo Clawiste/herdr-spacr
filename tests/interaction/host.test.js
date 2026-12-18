@@ -16,6 +16,7 @@ await mock.module("herdr", () => ({
   exec: () => Promise.resolve({ code: 0, stdout: "", stderr: "" }),
   focused: () => LIVE.focused,
   hc: () => Promise.resolve({ code: 0, stdout: "", stderr: "" }),
+  home: () => "/home/me",
   keys: () => [],
   knownAgents: () => Promise.resolve([]),
   machines: () => [{ name: null, layout: "ready" }],

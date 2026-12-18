@@ -1,6 +1,6 @@
 import { fuzzyMatch } from "./fuzzy.js";
 import { repoName } from "./git.js";
-import { spaceFolder } from "./live.js";
+import { projectSpaces, spaceFolder } from "./live.js";
 
 /**
  * A repo spacr saved a list for, as the saved list says.
@@ -35,6 +35,8 @@ import { spaceFolder } from "./live.js";
  * @property {Record<string, Scan>} scans  By machine name; empty for this computer.
  * @property {Record<string, Record<string, string | null>>} repoOf  By machine name, then by a space's folder that no saved list has: the main checkout of the repo it is in; null while git is being asked.
  * @property {{ machine: string | null, main: string } | null} current  The repo Home shows.
+ * @property {import("./snapshot.js").SavedProject[]} projects
+ * @property {Record<string, string | null>} homes  The person's home folder on each machine, by the machine's key; null while it is being asked.
  * @property {string} filter
  * @property {string | null} highlight
  */
@@ -43,6 +45,13 @@ import { spaceFolder } from "./live.js";
  * @typedef {import("./home.js").RowBase & { kind: "repo", machine: string | null, folder: string, spaces: string[], savedAt: number | null, defaultBranch: string | null, current: boolean, away: boolean, reading: boolean }} RepoRow
  *   `spaces`: the names of the spaces open in it; `savedAt`, `defaultBranch`: from its saved list, null without one; `current`: Home shows it;
  *   `reading`: it is a space's folder, and which repo that is in is still being asked.
+ */
+
+/**
+ * @typedef {import("./home.js").RowBase & { kind: "project", folder: string, machine: string | null, description: string | null, layout: string, spaces: import("./live.js").LiveSpace[] | null, current: boolean, away: boolean, unknown: boolean, reading: boolean }} ProjectRow
+ *   `folder`: as config.json writes it; `layout`: its layout's name; `spaces`: the project's, the one Enter goes to first, null while its machine's
+ *   home folder is not known and they can't be told without it; `current`: the person is in one of them; `away`: the app cannot reach its
+ *   machine, or does not know it; `unknown`: the app does not know its machine; `reading`: its machine's home folder is being asked for.
  */
 
 /**
@@ -66,12 +75,30 @@ export function parseFound(stdout) {
 
 /**
  * @param {import("./live.js").Live} live
- * @param {KnownRepo[]} known
- * @returns {{ machine: string | null, folder: string }[]}  The folders spaces in git were made in that no saved list has: which repo each is in is not known without asking git.
+ * @param {import("./snapshot.js").SavedProject[]} projects
+ * @param {Record<string, string | null>} homes  By the machine's key.
+ * @returns {Set<string>}  The ids of the spaces that are projects', on the machines whose home folder is known.
  */
-export function unlistedSpaces(live, known) {
+function projectsSpaces(live, projects, homes) {
+  return new Set(
+    projects.flatMap((project) => projectSpaces(live, project, homes[machineKey(project.machine)] ?? null) ?? []).map((space) => space.id),
+  );
+}
+
+/**
+ * @param {import("./live.js").Live} live
+ * @param {KnownRepo[]} known
+ * @param {import("./snapshot.js").SavedProject[]} projects
+ * @param {Record<string, string | null>} homes  By the machine's key.
+ * @returns {{ machine: string | null, folder: string }[]}  The folders spaces in git were made in that no saved list has, and that are
+ *   no project's: which repo each is in is not known without asking git.
+ */
+export function unlistedSpaces(live, known, projects, homes) {
+  const owned = projectsSpaces(live, projects, homes);
   return live.spaces.flatMap((space) =>
-    space.branch !== null && !known.some((repo) => repo.machine === space.machine && [repo.main, ...repo.folders].includes(space.folder))
+    space.branch !== null &&
+    !owned.has(space.id) &&
+    !known.some((repo) => repo.machine === space.machine && [repo.main, ...repo.folders].includes(space.folder))
       ? [{ machine: space.machine, folder: space.folder }]
       : [],
   );
@@ -100,15 +127,16 @@ export function machineState(scan, away) {
 }
 
 /**
- * The repo page: one section per machine, this computer first and the others
- * by name. A machine lists the repos spacr saved a list for, those its spaces
- * are in, and those found under its root folders: the ones used most
- * recently first, then the rest by name.
+ * The repo page: the projects first, in the config's order, then one section
+ * per machine, this computer first and the others by name. A machine lists
+ * the repos spacr saved a list for, those its spaces are in, and those found
+ * under its root folders: the ones used most recently first, then the rest by
+ * name.
  *
  * @param {ReposQuery} query
  * @returns {import("./home.js").HomeView}
  */
-export function reposView({ live, known, scans, repoOf, current, filter, highlight }) {
+export function reposView({ live, known, scans, repoOf, current, projects, homes, filter, highlight }) {
   const names = new Set([
     null,
     ...live.machines.map((machine) => machine.name),
@@ -118,9 +146,45 @@ export function reposView({ live, known, scans, repoOf, current, filter, highlig
   ]);
   const machines = [...names].sort((a, b) => (a === null ? -1 : b === null ? 1 : a.localeCompare(b)));
   const query = filter.trim();
-  let total = 0;
+  let total = projects.length;
+  const owned = projectsSpaces(live, projects, homes);
   /** @type {import("./home.js").Section[]} */
   const sections = [];
+  /** @type {ProjectRow[]} */
+  const projectRows = projects.flatMap((project) => {
+    const titled = query === "" ? { score: 0, positions: [] } : fuzzyMatch(query, project.name);
+    const described = titled ?? (project.description === null ? null : fuzzyMatch(query, project.description));
+    const match = titled ?? (described === null ? null : { score: described.score, positions: [] });
+    const home = homes[machineKey(project.machine)];
+    const spaces = projectSpaces(live, project, home ?? null);
+    return match === null
+      ? []
+      : [
+          {
+            kind: "project",
+            key: `project:${project.name}`,
+            title: project.name,
+            ...match,
+            folder: project.folder,
+            machine: project.machine,
+            description: project.description,
+            layout: project.layout,
+            spaces,
+            current: spaces?.some((space) => space.id === live.focused?.space) === true,
+            away: project.machine !== null && !live.machines.some((each) => each.name === project.machine && !each.away),
+            unknown: project.machine !== null && !live.machines.some((each) => each.name === project.machine),
+            reading: home === null,
+          },
+        ];
+  });
+  if (projectRows.length > 0) {
+    sections.push({
+      id: "projects",
+      rows: query === "" ? projectRows : projectRows.sort((a, b) => b.score - a.score),
+      reading: false,
+      limited: null,
+    });
+  }
   for (const machine of machines) {
     const scan = scans[machineKey(machine)];
     const state = machineState(
@@ -130,7 +194,13 @@ export function reposView({ live, known, scans, repoOf, current, filter, highlig
     const away = state.kind === "away" || state.kind === "login";
     const spaces = live.spaces
       .filter((space) => space.machine === machine)
-      .map((space) => ({ name: space.name, folder: spaceFolder(space, live.panes), made: space.folder, git: space.branch !== null }));
+      .map((space) => ({
+        name: space.name,
+        folder: spaceFolder(space, live.panes),
+        made: space.folder,
+        git: space.branch !== null,
+        id: space.id,
+      }));
     /** @type {{ folder: string, name: string, savedAt: number | null, defaultBranch: string | null, checkouts: string[], reading: boolean }[]} */
     const repos = known
       .filter((repo) => repo.machine === machine)
@@ -149,7 +219,7 @@ export function reposView({ live, known, scans, repoOf, current, filter, highlig
     /** @type {Map<string, string[]>} */
     const mains = new Map();
     for (const space of spaces) {
-      if (space.git && !listed(space.made)) {
+      if (space.git && !listed(space.made) && !owned.has(space.id)) {
         const main = asked[space.made] ?? space.made;
         mains.set(main, [...(mains.get(main) ?? []), space.made]);
       }
@@ -206,7 +276,7 @@ export function reposView({ live, known, scans, repoOf, current, filter, highlig
   const rows = sections.flatMap((section) => section.rows);
   const best =
     query === ""
-      ? rows.find((row) => row.kind === "repo" && row.current)
+      ? (rows.find((row) => row.kind === "repo" && row.current) ?? rows.find((row) => row.kind === "project" && row.current))
       : rows.reduce(
           (/** @type {import("./home.js").Row | undefined} */ top, row) => (top === undefined || row.score > top.score ? row : top),
           undefined,

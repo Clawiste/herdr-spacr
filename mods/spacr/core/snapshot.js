@@ -37,6 +37,15 @@ const CHECK_STATES = [null, "passed", "failed", "running"];
 
 /** The storage key of the list of saved repos, newest first. */
 export const INDEX_KEY = "repos";
+/** The storage key of the projects config.json listed when it was last read. */
+export const PROJECTS_KEY = "projects";
+
+/**
+ * A project as the repo page lists it before the config is read.
+ *
+ * @typedef {Pick<import("./config.js").Project, "name" | "folder" | "machine" | "description"> & { layout: string }} SavedProject
+ *   `layout`: its layout's name.
+ */
 
 /** @param {unknown} value */
 function isTextOrNull(value) {
@@ -236,6 +245,46 @@ export function savedRepos(indexText) {
     readAt,
     folders,
   }));
+}
+
+/**
+ * @param {SavedProject[]} projects
+ * @returns {string | null}  What to store under PROJECTS_KEY; null to remove it, as there are none.
+ */
+export function storedProjects(projects) {
+  return projects.length === 0 ? null : JSON.stringify({ version: VERSION, projects });
+}
+
+/**
+ * @param {string | null} text  What is stored under PROJECTS_KEY.
+ * @returns {SavedProject[]}  None when nothing is stored, or another version stored it.
+ */
+export function parseProjects(text) {
+  /** @type {unknown} */
+  let stored;
+  try {
+    stored = JSON.parse(text ?? "null");
+  } catch {
+    return [];
+  }
+  if (!isRecord(stored) || stored["version"] !== VERSION || !Array.isArray(stored["projects"])) {
+    return [];
+  }
+  /** @type {unknown[]} */
+  const projects = stored["projects"];
+  return projects.flatMap((project) => {
+    if (!isRecord(project)) {
+      return [];
+    }
+    const { name, folder, machine, description, layout } = project;
+    return typeof name === "string" &&
+      typeof folder === "string" &&
+      isTextOrNull(machine) &&
+      isTextOrNull(description) &&
+      typeof layout === "string"
+      ? [{ name, folder, machine, description, layout }]
+      : [];
+  });
 }
 
 /**

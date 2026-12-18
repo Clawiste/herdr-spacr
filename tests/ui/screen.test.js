@@ -440,6 +440,157 @@ describe("the repo page writes the home folder as ~", () => {
   });
 });
 
+describe("projects on the repo page", () => {
+  const { config: WITH_PROJECTS } = parseConfig(
+    JSON.stringify({
+      projects: [
+        { name: "Setup", folder: "~", description: "Dotfiles and machine setup" },
+        { name: "Docs", folder: "~/docs", layout: "write" },
+        { name: "Notes", folder: "/srv/notes", machine: "far" },
+        { name: "Archive", folder: "~/archive", machine: "box" },
+      ],
+      layouts: {
+        write: {
+          description: "An editor beside a shell",
+          tabs: [{ name: "write", panes: [{ name: "edit", command: "nvim ." }, { split: "right" }] }],
+        },
+      },
+    }),
+  );
+  /** @type {import("../../mods/spacr/core/live.js").Live} */
+  const IN_SETUP = {
+    ...WITH_FAR,
+    spaces: [
+      ...LIVE.spaces,
+      {
+        id: "s-setup",
+        name: "Setup",
+        machine: null,
+        folder: "/Users/ada",
+        branch: null,
+        active: true,
+        status: null,
+        tabs: [{ id: "t-setup" }],
+      },
+    ],
+    agents: [...LIVE.agents, { space: "s-setup", name: "Claude Code", status: "idle" }],
+    focused: { space: "s-setup" },
+  };
+  /**
+   * The repo page opened in Setup's space, which is in no repo.
+   *
+   * @param {Partial<import("../../mods/spacr/state/reducer.js").State>} changed
+   * @returns {import("../../mods/spacr/state/reducer.js").State}
+   */
+  const page = (changed) => ({
+    ...READY,
+    source: { status: "none", notice: null },
+    width: 960,
+    preview: true,
+    settings: WITH_PROJECTS,
+    homes: { "": "/Users/ada", far: "/home/ada" },
+    known: KNOWN,
+    page: { kind: "repos", filter: "", highlight: null },
+    ...changed,
+  });
+
+  test("they come first, the one the person is in marked and highlighted, its preview naming its spaces and agents, and Enter goes to it", () => {
+    const drawn = draw(page({}), IN_SETUP);
+    expect(drawn).toContain('"PROJECTS"');
+    expect(drawn).toContain('"Go to space ↵"');
+    expect(drawn).toContain('"Dotfiles and machine setup"');
+    expect(drawn).toMatchSnapshot();
+  });
+
+  test("a project with no space open previews the layout its space gets, and Enter opens one", () => {
+    const drawn = draw(page({ page: { kind: "repos", filter: "", highlight: "project:Docs" } }), IN_SETUP);
+    expect(drawn).toContain('"None open"');
+    expect(drawn).toContain('"Open space ↵"');
+    expect(drawn).toContain('"nvim ."');
+    expect(drawn).toMatchSnapshot();
+  });
+
+  test("the narrow dialog writes the highlighted project's folder under it", () => {
+    const drawn = draw(page({ width: 560, preview: false, page: { kind: "repos", filter: "", highlight: "project:Docs" } }), IN_SETUP);
+    expect(drawn).toContain('"~/docs"');
+    expect(drawn).toMatchSnapshot();
+  });
+
+  test("a project on a machine that is away is dim, says it can't be reached, and Enter waits", () => {
+    const drawn = draw(page({ page: { kind: "repos", filter: "", highlight: "project:Archive" } }), IN_SETUP);
+    expect(drawn).toContain('"On box · can\'t reach it now"');
+    expect(drawn).toContain('"Unknown while box is away"');
+    expect(drawn).toContain('"Machine away"');
+    expect(drawn).toMatchSnapshot();
+  });
+
+  test("a project at a full path on a machine that is away, its home folder not known, goes to its open space, and else waits with its layout shown", () => {
+    /** @type {import("../../mods/spacr/core/live.js").Live} */
+    const away = { ...IN_SETUP, machines: [...LIVE.machines, { name: "far", away: true }] };
+    const notes = page({ homes: { "": "/Users/ada" }, page: { kind: "repos", filter: "", highlight: "project:Notes" } });
+    const closed = draw(notes, away);
+    expect(closed).toContain('"None open"');
+    expect(closed).not.toContain('"Reading…"');
+    expect(closed).toContain('"Machine away"');
+    const open = {
+      ...away,
+      spaces: [
+        ...away.spaces,
+        {
+          id: "s-notes",
+          name: "Notes",
+          machine: "far",
+          folder: "/srv/notes",
+          branch: null,
+          active: false,
+          status: null,
+          tabs: [{ id: "t-notes" }],
+        },
+      ],
+    };
+    expect(draw(notes, open)).toContain('"Go to space ↵"');
+  });
+
+  test("before the config is read, the saved projects are listed, and the layout and Enter wait for it", () => {
+    const saved = WITH_PROJECTS.projects.map(({ name, folder, machine, description, layout }) => ({
+      name,
+      folder,
+      machine,
+      description,
+      layout: layout.name,
+    }));
+    const drawn = draw(
+      page({ settings: null, savedProjects: saved, page: { kind: "repos", filter: "", highlight: "project:Docs" } }),
+      IN_SETUP,
+    );
+    expect(drawn).toContain('"Reading…"');
+    expect(drawn).not.toContain('"Open space ↵"');
+    expect(drawn).toMatchSnapshot();
+  });
+
+  test("the error sheet for a project's folder that is not there says how to fix it, and offers neither Undo nor Pick layout", () => {
+    /** @type {import("../../mods/spacr/state/reducer.js").Sheet} */
+    const sheet = {
+      kind: "failure",
+      step: "plan",
+      done: [],
+      failure: {
+        kind: "setting",
+        problem: "~/docs is not a folder on this computer",
+        fix: "make the folder, or change projects[1].folder in config.json, then try again",
+      },
+      again: { kind: "project", name: "Docs" },
+      made: null,
+    };
+    const drawn = draw(page({ page: null, sheet }), IN_SETUP);
+    expect(drawn).toContain('"~/docs is not a folder on this computer"');
+    expect(drawn).toContain("Try again");
+    expect(drawn).not.toContain("Undo");
+    expect(drawn).not.toContain("Pick layout");
+    expect(drawn).toMatchSnapshot();
+  });
+});
+
 describe.each([
   ["default", 960],
   ["narrow", 560],

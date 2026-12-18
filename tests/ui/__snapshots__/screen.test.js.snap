@@ -2655,6 +2655,662 @@ exports[`the repo page writes the home folder as ~ with no repo loaded, the home
       "Open repo ↵""
 `;
 
+exports[`projects on the repo page they come first, the one the person is in marked and highlighted, its preview naming its spaces and agents, and Enter goes to it 1`] = `
+"v_flex id("spacr") relative size_full p(16) gap(10) bg("#popover") text_size(13) text_color("#foreground") on_key_down(fn) on_size_change(fn)
+  h_flex flex_none gap(10) items_center
+    div id("spacr-back") flex_none px(6) py(2) rounded(5) text_size(11) text_color("#dim") cursor_pointer hover(bg("#hover") text_color("#foreground")) on_click(fn)
+      "‹"
+    div truncate text_size(15) font_semibold
+      "Switch repo"
+    div flex_1
+    div id("spacr-esc") flex_none px(6) py(2) rounded(5) text_size(11) text_color("#dim") cursor_pointer hover(bg("#hover") text_color("#foreground")) on_click(fn)
+      "Esc"
+  v_flex flex_1 min_h(0) gap(10)
+    h_flex flex_1 min_h(0) gap(12) items_stretch
+      v_flex flex_1 min_w(0) min_h(0) gap(6)
+        h_flex flex_none h(36) px(10) gap(8) items_center rounded(8) border(1) border_color("#accent") bg("#background")
+          svg(mods/spacr/search.svg) size(15) flex_none text_color("#dim")
+          Input({"placeholder":"repos"}) flex_1 h_full text_color("#foreground")
+          div flex_none text_size(11) text_color("#dim")
+            "6"
+        div relative flex_1 min_h(0)
+          v_flex id("spacr-list") size_full overflow_y_scroll track_scroll({})
+            h_flex flex_none px(10) pt(10) pb(4) gap(8) items_center text_size(11)
+              div flex_1 min_w(0) font_semibold text_color("#dim")
+                "PROJECTS"
+            h_flex id("spacr-row-project:Setup") flex_none h(32) px(10) gap(8) items_center rounded(6) cursor_pointer bg("#selected") on_click(fn) on_hover(fn)
+              div w(12) flex_none text_color("#accent")
+                "●"
+              h_flex flex_1 min_w(0) whitespace_nowrap
+                div min_w(0) truncate text_color("#foreground")
+                  "Setup"
+              div w(140) flex_none truncate text_size(11) text_color("#dim")
+                "~"
+              div w(64) flex_none truncate text_size(11) text_color("#dim")
+                "1 space"
+            h_flex id("spacr-row-project:Docs") flex_none h(32) px(10) gap(8) items_center rounded(6) cursor_pointer hover(bg("#hover")) on_click(fn) on_hover(fn)
+              div w(12) flex_none text_color("#dim")
+                ""
+              h_flex flex_1 min_w(0) whitespace_nowrap
+                div min_w(0) truncate text_color("#foreground")
+                  "Docs"
+              div w(140) flex_none truncate text_size(11) text_color("#dim")
+                "~/docs"
+              div w(64) flex_none truncate text_size(11) text_color("#dim")
+                ""
+            h_flex id("spacr-row-project:Notes") flex_none h(32) px(10) gap(8) items_center rounded(6) cursor_pointer hover(bg("#hover")) on_click(fn) on_hover(fn)
+              div w(12) flex_none text_color("#dim")
+                ""
+              h_flex flex_1 min_w(0) whitespace_nowrap
+                div min_w(0) truncate text_color("#foreground")
+                  "Notes"
+                div flex_none px(4) rounded(4) border(1) border_color("#border") text_size(11) text_color("#dim") ml(6)
+                  "far"
+              div w(140) flex_none truncate text_size(11) text_color("#dim")
+                "/srv/notes"
+              div w(64) flex_none truncate text_size(11) text_color("#dim")
+                ""
+            h_flex id("spacr-row-project:Archive") flex_none h(32) px(10) gap(8) items_center rounded(6) cursor_pointer hover(bg("#hover")) on_click(fn) on_hover(fn)
+              div w(12) flex_none text_color("#dim")
+                ""
+              h_flex flex_1 min_w(0) whitespace_nowrap
+                div min_w(0) truncate text_color("#dim")
+                  "Archive"
+                div flex_none px(4) rounded(4) border(1) border_color("#border") text_size(11) text_color("#dim") ml(6)
+                  "box"
+              div w(140) flex_none truncate text_size(11) text_color("#dim")
+                "~/archive"
+              div w(64) flex_none truncate text_size(11) text_color("#dim")
+                ""
+            h_flex flex_none px(10) pt(10) pb(4) gap(8) items_center text_size(11)
+              div flex_none font_semibold text_color("#dim")
+                "THIS COMPUTER"
+            h_flex id("spacr-row-repo:[null,\\"/code/app\\"]") flex_none h(32) px(10) gap(8) items_center rounded(6) cursor_pointer hover(bg("#hover")) on_click(fn) on_hover(fn)
+              div w(12) flex_none text_color("#dim")
+                ""
+              h_flex flex_1 min_w(0) whitespace_nowrap
+                div min_w(0) truncate text_color("#foreground")
+                  "app"
+              div w(140) flex_none truncate text_size(11) text_color("#dim")
+                "/code"
+              div w(64) flex_none truncate text_size(11) text_color("#dim")
+                "2 spaces"
+            h_flex flex_none px(10) pt(10) pb(4) gap(8) items_center text_size(11)
+              div flex_none font_semibold text_color("#dim")
+                "BOX"
+              div flex_1 min_w(0) truncate text_color("#ansi3")
+                "Can't reach it"
+            h_flex flex_none px(10) pt(10) pb(4) gap(8) items_center text_size(11)
+              div flex_none font_semibold text_color("#dim")
+                "FAR"
+            h_flex id("spacr-row-repo:[\\"far\\",\\"/srv/api\\"]") flex_none h(32) px(10) gap(8) items_center rounded(6) cursor_pointer hover(bg("#hover")) on_click(fn) on_hover(fn)
+              div w(12) flex_none text_color("#dim")
+                ""
+              h_flex flex_1 min_w(0) whitespace_nowrap
+                div min_w(0) truncate text_color("#foreground")
+                  "api"
+              div w(140) flex_none truncate text_size(11) text_color("#dim")
+                "/srv"
+              div w(64) flex_none truncate text_size(11) text_color("#dim")
+                ""
+          Scrollbar(spacr-list) absolute inset_0
+      v_flex id("spacr-preview") flex_1 min_w(0) min_h(0) p(12) gap(4) rounded(8) border(1) border_color("#border") overflow_y_scroll
+        div flex_none font_semibold text_color("#foreground")
+          "Setup"
+        div flex_none text_color("#muted")
+          "Dotfiles and machine setup"
+        div flex_none text_color("#muted")
+          "~"
+        div flex_none text_color("#muted")
+          "On this computer"
+        div flex_none pt(6) text_size(11) text_color("#dim")
+          "Spaces"
+        div flex_none text_color("#muted")
+          "Setup"
+        div flex_none pt(6) text_size(11) text_color("#dim")
+          "Agents"
+        div flex_none text_color("#muted")
+          "Claude Code: idle"
+  h_flex flex_none h(32) gap(10) items_center
+    div flex_1 min_w(0) truncate text_size(11) text_color("#dim")
+      "↑↓ choose · ⇥ section · F1 keys · esc close"
+    h_flex id("spacr-back-button") flex_none h(32) px(12) items_center rounded(6) cursor_pointer on_click(fn) bg("#raised") border(1) border_color("#input") text_color("#foreground")
+      "Close"
+    h_flex id("spacr-primary") flex_none h(32) px(12) items_center rounded(6) cursor_pointer on_click(fn) bg("#solid") text_color("#solid_foreground") font_semibold
+      "Go to space ↵""
+`;
+
+exports[`projects on the repo page a project with no space open previews the layout its space gets, and Enter opens one 1`] = `
+"v_flex id("spacr") relative size_full p(16) gap(10) bg("#popover") text_size(13) text_color("#foreground") on_key_down(fn) on_size_change(fn)
+  h_flex flex_none gap(10) items_center
+    div id("spacr-back") flex_none px(6) py(2) rounded(5) text_size(11) text_color("#dim") cursor_pointer hover(bg("#hover") text_color("#foreground")) on_click(fn)
+      "‹"
+    div truncate text_size(15) font_semibold
+      "Switch repo"
+    div flex_1
+    div id("spacr-esc") flex_none px(6) py(2) rounded(5) text_size(11) text_color("#dim") cursor_pointer hover(bg("#hover") text_color("#foreground")) on_click(fn)
+      "Esc"
+  v_flex flex_1 min_h(0) gap(10)
+    h_flex flex_1 min_h(0) gap(12) items_stretch
+      v_flex flex_1 min_w(0) min_h(0) gap(6)
+        h_flex flex_none h(36) px(10) gap(8) items_center rounded(8) border(1) border_color("#accent") bg("#background")
+          svg(mods/spacr/search.svg) size(15) flex_none text_color("#dim")
+          Input({"placeholder":"repos"}) flex_1 h_full text_color("#foreground")
+          div flex_none text_size(11) text_color("#dim")
+            "6"
+        div relative flex_1 min_h(0)
+          v_flex id("spacr-list") size_full overflow_y_scroll track_scroll({})
+            h_flex flex_none px(10) pt(10) pb(4) gap(8) items_center text_size(11)
+              div flex_1 min_w(0) font_semibold text_color("#dim")
+                "PROJECTS"
+            h_flex id("spacr-row-project:Setup") flex_none h(32) px(10) gap(8) items_center rounded(6) cursor_pointer hover(bg("#hover")) on_click(fn) on_hover(fn)
+              div w(12) flex_none text_color("#accent")
+                "●"
+              h_flex flex_1 min_w(0) whitespace_nowrap
+                div min_w(0) truncate text_color("#foreground")
+                  "Setup"
+              div w(140) flex_none truncate text_size(11) text_color("#dim")
+                "~"
+              div w(64) flex_none truncate text_size(11) text_color("#dim")
+                "1 space"
+            h_flex id("spacr-row-project:Docs") flex_none h(32) px(10) gap(8) items_center rounded(6) cursor_pointer bg("#selected") on_click(fn) on_hover(fn)
+              div w(12) flex_none text_color("#dim")
+                ""
+              h_flex flex_1 min_w(0) whitespace_nowrap
+                div min_w(0) truncate text_color("#foreground")
+                  "Docs"
+              div w(140) flex_none truncate text_size(11) text_color("#dim")
+                "~/docs"
+              div w(64) flex_none truncate text_size(11) text_color("#dim")
+                ""
+            h_flex id("spacr-row-project:Notes") flex_none h(32) px(10) gap(8) items_center rounded(6) cursor_pointer hover(bg("#hover")) on_click(fn) on_hover(fn)
+              div w(12) flex_none text_color("#dim")
+                ""
+              h_flex flex_1 min_w(0) whitespace_nowrap
+                div min_w(0) truncate text_color("#foreground")
+                  "Notes"
+                div flex_none px(4) rounded(4) border(1) border_color("#border") text_size(11) text_color("#dim") ml(6)
+                  "far"
+              div w(140) flex_none truncate text_size(11) text_color("#dim")
+                "/srv/notes"
+              div w(64) flex_none truncate text_size(11) text_color("#dim")
+                ""
+            h_flex id("spacr-row-project:Archive") flex_none h(32) px(10) gap(8) items_center rounded(6) cursor_pointer hover(bg("#hover")) on_click(fn) on_hover(fn)
+              div w(12) flex_none text_color("#dim")
+                ""
+              h_flex flex_1 min_w(0) whitespace_nowrap
+                div min_w(0) truncate text_color("#dim")
+                  "Archive"
+                div flex_none px(4) rounded(4) border(1) border_color("#border") text_size(11) text_color("#dim") ml(6)
+                  "box"
+              div w(140) flex_none truncate text_size(11) text_color("#dim")
+                "~/archive"
+              div w(64) flex_none truncate text_size(11) text_color("#dim")
+                ""
+            h_flex flex_none px(10) pt(10) pb(4) gap(8) items_center text_size(11)
+              div flex_none font_semibold text_color("#dim")
+                "THIS COMPUTER"
+            h_flex id("spacr-row-repo:[null,\\"/code/app\\"]") flex_none h(32) px(10) gap(8) items_center rounded(6) cursor_pointer hover(bg("#hover")) on_click(fn) on_hover(fn)
+              div w(12) flex_none text_color("#dim")
+                ""
+              h_flex flex_1 min_w(0) whitespace_nowrap
+                div min_w(0) truncate text_color("#foreground")
+                  "app"
+              div w(140) flex_none truncate text_size(11) text_color("#dim")
+                "/code"
+              div w(64) flex_none truncate text_size(11) text_color("#dim")
+                "2 spaces"
+            h_flex flex_none px(10) pt(10) pb(4) gap(8) items_center text_size(11)
+              div flex_none font_semibold text_color("#dim")
+                "BOX"
+              div flex_1 min_w(0) truncate text_color("#ansi3")
+                "Can't reach it"
+            h_flex flex_none px(10) pt(10) pb(4) gap(8) items_center text_size(11)
+              div flex_none font_semibold text_color("#dim")
+                "FAR"
+            h_flex id("spacr-row-repo:[\\"far\\",\\"/srv/api\\"]") flex_none h(32) px(10) gap(8) items_center rounded(6) cursor_pointer hover(bg("#hover")) on_click(fn) on_hover(fn)
+              div w(12) flex_none text_color("#dim")
+                ""
+              h_flex flex_1 min_w(0) whitespace_nowrap
+                div min_w(0) truncate text_color("#foreground")
+                  "api"
+              div w(140) flex_none truncate text_size(11) text_color("#dim")
+                "/srv"
+              div w(64) flex_none truncate text_size(11) text_color("#dim")
+                ""
+          Scrollbar(spacr-list) absolute inset_0
+      v_flex id("spacr-preview") flex_1 min_w(0) min_h(0) p(12) gap(4) rounded(8) border(1) border_color("#border") overflow_y_scroll
+        div flex_none font_semibold text_color("#foreground")
+          "Docs"
+        div flex_none text_color("#muted")
+          "~/docs"
+        div flex_none text_color("#muted")
+          "On this computer"
+        div flex_none pt(6) text_size(11) text_color("#dim")
+          "Spaces"
+        div flex_none text_color("#muted")
+          "None open"
+        div flex_none pt(6) text_size(11) text_color("#dim")
+          "Layout"
+        div flex_none text_color("#muted")
+          "write"
+        div flex_none pt(4) text_size(11) text_color("#dim")
+          "Tab 1  write"
+        h_flex flex_none items_stretch
+          h_flex flex_1 min_w(0) gap(4)
+            v_flex flex_1 min_w(0) p(6) gap(2) rounded(4) border(1) border_color("#border") text_size(11)
+              div truncate font_semibold text_color("#foreground")
+                "edit"
+              div text_color("#muted")
+                "nvim ."
+            v_flex flex_1 min_w(0) p(6) gap(2) rounded(4) border(1) border_color("#border") text_size(11)
+              div truncate font_semibold text_color("#foreground")
+                "shell"
+              div text_color("#muted")
+                "cd '/Users/ada/docs'"
+  h_flex flex_none h(32) gap(10) items_center
+    div flex_1 min_w(0) truncate text_size(11) text_color("#dim")
+      "↑↓ choose · ⇥ section · F1 keys · esc close"
+    h_flex id("spacr-back-button") flex_none h(32) px(12) items_center rounded(6) cursor_pointer on_click(fn) bg("#raised") border(1) border_color("#input") text_color("#foreground")
+      "Close"
+    h_flex id("spacr-primary") flex_none h(32) px(12) items_center rounded(6) cursor_pointer on_click(fn) bg("#solid") text_color("#solid_foreground") font_semibold
+      "Open space ↵""
+`;
+
+exports[`projects on the repo page the narrow dialog writes the highlighted project's folder under it 1`] = `
+"v_flex id("spacr") relative size_full p(16) gap(10) bg("#popover") text_size(13) text_color("#foreground") on_key_down(fn) on_size_change(fn)
+  h_flex flex_none gap(10) items_center
+    div id("spacr-back") flex_none px(6) py(2) rounded(5) text_size(11) text_color("#dim") cursor_pointer hover(bg("#hover") text_color("#foreground")) on_click(fn)
+      "‹"
+    div truncate text_size(15) font_semibold
+      "Switch repo"
+    div flex_1
+    div id("spacr-esc") flex_none px(6) py(2) rounded(5) text_size(11) text_color("#dim") cursor_pointer hover(bg("#hover") text_color("#foreground")) on_click(fn)
+      "Esc"
+  v_flex flex_1 min_h(0) gap(10)
+    v_flex flex_1 min_w(0) min_h(0) gap(6)
+      h_flex flex_none h(36) px(10) gap(8) items_center rounded(8) border(1) border_color("#accent") bg("#background")
+        svg(mods/spacr/search.svg) size(15) flex_none text_color("#dim")
+        Input({"placeholder":"repos"}) flex_1 h_full text_color("#foreground")
+        div flex_none text_size(11) text_color("#dim")
+          "6"
+      div relative flex_1 min_h(0)
+        v_flex id("spacr-list") size_full overflow_y_scroll track_scroll({})
+          h_flex flex_none px(10) pt(10) pb(4) gap(8) items_center text_size(11)
+            div flex_1 min_w(0) font_semibold text_color("#dim")
+              "PROJECTS"
+          h_flex id("spacr-row-project:Setup") flex_none h(32) px(10) gap(8) items_center rounded(6) cursor_pointer hover(bg("#hover")) on_click(fn) on_hover(fn)
+            div w(12) flex_none text_color("#accent")
+              "●"
+            h_flex flex_1 min_w(0) whitespace_nowrap
+              div min_w(0) truncate text_color("#foreground")
+                "Setup"
+            div w(64) flex_none truncate text_size(11) text_color("#dim")
+              "1 space"
+          h_flex id("spacr-row-project:Docs") flex_none h(44) px(10) gap(8) items_center rounded(6) cursor_pointer bg("#selected") on_click(fn) on_hover(fn)
+            div w(12) flex_none text_color("#dim")
+              ""
+            v_flex flex_1 min_w(0)
+              h_flex flex_1 min_w(0) whitespace_nowrap
+                div min_w(0) truncate text_color("#foreground")
+                  "Docs"
+              div truncate text_size(11) text_color("#dim")
+                "~/docs"
+            div w(64) flex_none truncate text_size(11) text_color("#dim")
+              ""
+          h_flex id("spacr-row-project:Notes") flex_none h(32) px(10) gap(8) items_center rounded(6) cursor_pointer hover(bg("#hover")) on_click(fn) on_hover(fn)
+            div w(12) flex_none text_color("#dim")
+              ""
+            h_flex flex_1 min_w(0) whitespace_nowrap
+              div min_w(0) truncate text_color("#foreground")
+                "Notes"
+              div flex_none px(4) rounded(4) border(1) border_color("#border") text_size(11) text_color("#dim") ml(6)
+                "far"
+            div w(64) flex_none truncate text_size(11) text_color("#dim")
+              ""
+          h_flex id("spacr-row-project:Archive") flex_none h(32) px(10) gap(8) items_center rounded(6) cursor_pointer hover(bg("#hover")) on_click(fn) on_hover(fn)
+            div w(12) flex_none text_color("#dim")
+              ""
+            h_flex flex_1 min_w(0) whitespace_nowrap
+              div min_w(0) truncate text_color("#dim")
+                "Archive"
+              div flex_none px(4) rounded(4) border(1) border_color("#border") text_size(11) text_color("#dim") ml(6)
+                "box"
+            div w(64) flex_none truncate text_size(11) text_color("#dim")
+              ""
+          h_flex flex_none px(10) pt(10) pb(4) gap(8) items_center text_size(11)
+            div flex_none font_semibold text_color("#dim")
+              "THIS COMPUTER"
+          h_flex id("spacr-row-repo:[null,\\"/code/app\\"]") flex_none h(32) px(10) gap(8) items_center rounded(6) cursor_pointer hover(bg("#hover")) on_click(fn) on_hover(fn)
+            div w(12) flex_none text_color("#dim")
+              ""
+            h_flex flex_1 min_w(0) whitespace_nowrap
+              div min_w(0) truncate text_color("#foreground")
+                "app"
+            div w(64) flex_none truncate text_size(11) text_color("#dim")
+              "2 spaces"
+          h_flex flex_none px(10) pt(10) pb(4) gap(8) items_center text_size(11)
+            div flex_none font_semibold text_color("#dim")
+              "BOX"
+            div flex_1 min_w(0) truncate text_color("#ansi3")
+              "Can't reach it"
+          h_flex flex_none px(10) pt(10) pb(4) gap(8) items_center text_size(11)
+            div flex_none font_semibold text_color("#dim")
+              "FAR"
+          h_flex id("spacr-row-repo:[\\"far\\",\\"/srv/api\\"]") flex_none h(32) px(10) gap(8) items_center rounded(6) cursor_pointer hover(bg("#hover")) on_click(fn) on_hover(fn)
+            div w(12) flex_none text_color("#dim")
+              ""
+            h_flex flex_1 min_w(0) whitespace_nowrap
+              div min_w(0) truncate text_color("#foreground")
+                "api"
+            div w(64) flex_none truncate text_size(11) text_color("#dim")
+              ""
+        Scrollbar(spacr-list) absolute inset_0
+  h_flex flex_none h(32) gap(10) items_center
+    div flex_1 min_w(0) truncate text_size(11) text_color("#dim")
+      "↑↓ choose · ⇥ section · F1 keys · esc close"
+    h_flex id("spacr-back-button") flex_none h(32) px(12) items_center rounded(6) cursor_pointer on_click(fn) bg("#raised") border(1) border_color("#input") text_color("#foreground")
+      "Close"
+    h_flex id("spacr-primary") flex_none h(32) px(12) items_center rounded(6) cursor_pointer on_click(fn) bg("#solid") text_color("#solid_foreground") font_semibold
+      "Open space ↵""
+`;
+
+exports[`projects on the repo page a project on a machine that is away is dim, says it can't be reached, and Enter waits 1`] = `
+"v_flex id("spacr") relative size_full p(16) gap(10) bg("#popover") text_size(13) text_color("#foreground") on_key_down(fn) on_size_change(fn)
+  h_flex flex_none gap(10) items_center
+    div id("spacr-back") flex_none px(6) py(2) rounded(5) text_size(11) text_color("#dim") cursor_pointer hover(bg("#hover") text_color("#foreground")) on_click(fn)
+      "‹"
+    div truncate text_size(15) font_semibold
+      "Switch repo"
+    div flex_1
+    div id("spacr-esc") flex_none px(6) py(2) rounded(5) text_size(11) text_color("#dim") cursor_pointer hover(bg("#hover") text_color("#foreground")) on_click(fn)
+      "Esc"
+  v_flex flex_1 min_h(0) gap(10)
+    h_flex flex_1 min_h(0) gap(12) items_stretch
+      v_flex flex_1 min_w(0) min_h(0) gap(6)
+        h_flex flex_none h(36) px(10) gap(8) items_center rounded(8) border(1) border_color("#accent") bg("#background")
+          svg(mods/spacr/search.svg) size(15) flex_none text_color("#dim")
+          Input({"placeholder":"repos"}) flex_1 h_full text_color("#foreground")
+          div flex_none text_size(11) text_color("#dim")
+            "6"
+        div relative flex_1 min_h(0)
+          v_flex id("spacr-list") size_full overflow_y_scroll track_scroll({})
+            h_flex flex_none px(10) pt(10) pb(4) gap(8) items_center text_size(11)
+              div flex_1 min_w(0) font_semibold text_color("#dim")
+                "PROJECTS"
+            h_flex id("spacr-row-project:Setup") flex_none h(32) px(10) gap(8) items_center rounded(6) cursor_pointer hover(bg("#hover")) on_click(fn) on_hover(fn)
+              div w(12) flex_none text_color("#accent")
+                "●"
+              h_flex flex_1 min_w(0) whitespace_nowrap
+                div min_w(0) truncate text_color("#foreground")
+                  "Setup"
+              div w(140) flex_none truncate text_size(11) text_color("#dim")
+                "~"
+              div w(64) flex_none truncate text_size(11) text_color("#dim")
+                "1 space"
+            h_flex id("spacr-row-project:Docs") flex_none h(32) px(10) gap(8) items_center rounded(6) cursor_pointer hover(bg("#hover")) on_click(fn) on_hover(fn)
+              div w(12) flex_none text_color("#dim")
+                ""
+              h_flex flex_1 min_w(0) whitespace_nowrap
+                div min_w(0) truncate text_color("#foreground")
+                  "Docs"
+              div w(140) flex_none truncate text_size(11) text_color("#dim")
+                "~/docs"
+              div w(64) flex_none truncate text_size(11) text_color("#dim")
+                ""
+            h_flex id("spacr-row-project:Notes") flex_none h(32) px(10) gap(8) items_center rounded(6) cursor_pointer hover(bg("#hover")) on_click(fn) on_hover(fn)
+              div w(12) flex_none text_color("#dim")
+                ""
+              h_flex flex_1 min_w(0) whitespace_nowrap
+                div min_w(0) truncate text_color("#foreground")
+                  "Notes"
+                div flex_none px(4) rounded(4) border(1) border_color("#border") text_size(11) text_color("#dim") ml(6)
+                  "far"
+              div w(140) flex_none truncate text_size(11) text_color("#dim")
+                "/srv/notes"
+              div w(64) flex_none truncate text_size(11) text_color("#dim")
+                ""
+            h_flex id("spacr-row-project:Archive") flex_none h(32) px(10) gap(8) items_center rounded(6) cursor_pointer bg("#selected") on_click(fn) on_hover(fn)
+              div w(12) flex_none text_color("#dim")
+                ""
+              h_flex flex_1 min_w(0) whitespace_nowrap
+                div min_w(0) truncate text_color("#dim")
+                  "Archive"
+                div flex_none px(4) rounded(4) border(1) border_color("#border") text_size(11) text_color("#dim") ml(6)
+                  "box"
+              div w(140) flex_none truncate text_size(11) text_color("#dim")
+                "~/archive"
+              div w(64) flex_none truncate text_size(11) text_color("#dim")
+                ""
+            h_flex flex_none px(10) pt(10) pb(4) gap(8) items_center text_size(11)
+              div flex_none font_semibold text_color("#dim")
+                "THIS COMPUTER"
+            h_flex id("spacr-row-repo:[null,\\"/code/app\\"]") flex_none h(32) px(10) gap(8) items_center rounded(6) cursor_pointer hover(bg("#hover")) on_click(fn) on_hover(fn)
+              div w(12) flex_none text_color("#dim")
+                ""
+              h_flex flex_1 min_w(0) whitespace_nowrap
+                div min_w(0) truncate text_color("#foreground")
+                  "app"
+              div w(140) flex_none truncate text_size(11) text_color("#dim")
+                "/code"
+              div w(64) flex_none truncate text_size(11) text_color("#dim")
+                "2 spaces"
+            h_flex flex_none px(10) pt(10) pb(4) gap(8) items_center text_size(11)
+              div flex_none font_semibold text_color("#dim")
+                "BOX"
+              div flex_1 min_w(0) truncate text_color("#ansi3")
+                "Can't reach it"
+            h_flex flex_none px(10) pt(10) pb(4) gap(8) items_center text_size(11)
+              div flex_none font_semibold text_color("#dim")
+                "FAR"
+            h_flex id("spacr-row-repo:[\\"far\\",\\"/srv/api\\"]") flex_none h(32) px(10) gap(8) items_center rounded(6) cursor_pointer hover(bg("#hover")) on_click(fn) on_hover(fn)
+              div w(12) flex_none text_color("#dim")
+                ""
+              h_flex flex_1 min_w(0) whitespace_nowrap
+                div min_w(0) truncate text_color("#foreground")
+                  "api"
+              div w(140) flex_none truncate text_size(11) text_color("#dim")
+                "/srv"
+              div w(64) flex_none truncate text_size(11) text_color("#dim")
+                ""
+          Scrollbar(spacr-list) absolute inset_0
+      v_flex id("spacr-preview") flex_1 min_w(0) min_h(0) p(12) gap(4) rounded(8) border(1) border_color("#border") overflow_y_scroll
+        div flex_none font_semibold text_color("#foreground")
+          "Archive"
+        div flex_none text_color("#muted")
+          "~/archive"
+        div flex_none text_color("#muted")
+          "On box · can't reach it now"
+        div flex_none pt(6) text_size(11) text_color("#dim")
+          "Spaces"
+        div flex_none text_color("#muted")
+          "Unknown while box is away"
+  h_flex flex_none h(32) gap(10) items_center
+    div flex_1 min_w(0) truncate text_size(11) text_color("#dim")
+      "↑↓ choose · ⇥ section · F1 keys · esc close"
+    h_flex id("spacr-back-button") flex_none h(32) px(12) items_center rounded(6) cursor_pointer on_click(fn) bg("#raised") border(1) border_color("#input") text_color("#foreground")
+      "Close"
+    h_flex id("spacr-primary") flex_none h(32) px(12) gap(6) items_center rounded(6) border(1) border_color("#input") text_color("#dim")
+      div flex_none frames(["⠋","⠙","⠹","⠸","⠼","⠴","⠦","⠧","⠇","⠏"], 90)
+      "Machine away""
+`;
+
+exports[`projects on the repo page before the config is read, the saved projects are listed, and the layout and Enter wait for it 1`] = `
+"v_flex id("spacr") relative size_full p(16) gap(10) bg("#popover") text_size(13) text_color("#foreground") on_key_down(fn) on_size_change(fn)
+  h_flex flex_none gap(10) items_center
+    div id("spacr-back") flex_none px(6) py(2) rounded(5) text_size(11) text_color("#dim") cursor_pointer hover(bg("#hover") text_color("#foreground")) on_click(fn)
+      "‹"
+    div truncate text_size(15) font_semibold
+      "Switch repo"
+    div flex_1
+    div id("spacr-esc") flex_none px(6) py(2) rounded(5) text_size(11) text_color("#dim") cursor_pointer hover(bg("#hover") text_color("#foreground")) on_click(fn)
+      "Esc"
+  v_flex flex_1 min_h(0) gap(10)
+    h_flex flex_1 min_h(0) gap(12) items_stretch
+      v_flex flex_1 min_w(0) min_h(0) gap(6)
+        h_flex flex_none h(36) px(10) gap(8) items_center rounded(8) border(1) border_color("#accent") bg("#background")
+          svg(mods/spacr/search.svg) size(15) flex_none text_color("#dim")
+          Input({"placeholder":"repos"}) flex_1 h_full text_color("#foreground")
+          div flex_none text_size(11) text_color("#dim")
+            "6"
+        div relative flex_1 min_h(0)
+          v_flex id("spacr-list") size_full overflow_y_scroll track_scroll({})
+            h_flex flex_none px(10) pt(10) pb(4) gap(8) items_center text_size(11)
+              div flex_1 min_w(0) font_semibold text_color("#dim")
+                "PROJECTS"
+            h_flex id("spacr-row-project:Setup") flex_none h(32) px(10) gap(8) items_center rounded(6) cursor_pointer hover(bg("#hover")) on_click(fn) on_hover(fn)
+              div w(12) flex_none text_color("#accent")
+                "●"
+              h_flex flex_1 min_w(0) whitespace_nowrap
+                div min_w(0) truncate text_color("#foreground")
+                  "Setup"
+              div w(140) flex_none truncate text_size(11) text_color("#dim")
+                "~"
+              div w(64) flex_none truncate text_size(11) text_color("#dim")
+                "1 space"
+            h_flex id("spacr-row-project:Docs") flex_none h(32) px(10) gap(8) items_center rounded(6) cursor_pointer bg("#selected") on_click(fn) on_hover(fn)
+              div w(12) flex_none text_color("#dim")
+                ""
+              h_flex flex_1 min_w(0) whitespace_nowrap
+                div min_w(0) truncate text_color("#foreground")
+                  "Docs"
+              div w(140) flex_none truncate text_size(11) text_color("#dim")
+                "~/docs"
+              div w(64) flex_none truncate text_size(11) text_color("#dim")
+                ""
+            h_flex id("spacr-row-project:Notes") flex_none h(32) px(10) gap(8) items_center rounded(6) cursor_pointer hover(bg("#hover")) on_click(fn) on_hover(fn)
+              div w(12) flex_none text_color("#dim")
+                ""
+              h_flex flex_1 min_w(0) whitespace_nowrap
+                div min_w(0) truncate text_color("#foreground")
+                  "Notes"
+                div flex_none px(4) rounded(4) border(1) border_color("#border") text_size(11) text_color("#dim") ml(6)
+                  "far"
+              div w(140) flex_none truncate text_size(11) text_color("#dim")
+                "/srv/notes"
+              div w(64) flex_none truncate text_size(11) text_color("#dim")
+                ""
+            h_flex id("spacr-row-project:Archive") flex_none h(32) px(10) gap(8) items_center rounded(6) cursor_pointer hover(bg("#hover")) on_click(fn) on_hover(fn)
+              div w(12) flex_none text_color("#dim")
+                ""
+              h_flex flex_1 min_w(0) whitespace_nowrap
+                div min_w(0) truncate text_color("#dim")
+                  "Archive"
+                div flex_none px(4) rounded(4) border(1) border_color("#border") text_size(11) text_color("#dim") ml(6)
+                  "box"
+              div w(140) flex_none truncate text_size(11) text_color("#dim")
+                "~/archive"
+              div w(64) flex_none truncate text_size(11) text_color("#dim")
+                ""
+            h_flex flex_none px(10) pt(10) pb(4) gap(8) items_center text_size(11)
+              div flex_none font_semibold text_color("#dim")
+                "THIS COMPUTER"
+            h_flex id("spacr-row-repo:[null,\\"/code/app\\"]") flex_none h(32) px(10) gap(8) items_center rounded(6) cursor_pointer hover(bg("#hover")) on_click(fn) on_hover(fn)
+              div w(12) flex_none text_color("#dim")
+                ""
+              h_flex flex_1 min_w(0) whitespace_nowrap
+                div min_w(0) truncate text_color("#foreground")
+                  "app"
+              div w(140) flex_none truncate text_size(11) text_color("#dim")
+                "/code"
+              div w(64) flex_none truncate text_size(11) text_color("#dim")
+                "2 spaces"
+            h_flex flex_none px(10) pt(10) pb(4) gap(8) items_center text_size(11)
+              div flex_none font_semibold text_color("#dim")
+                "BOX"
+              div flex_1 min_w(0) truncate text_color("#ansi3")
+                "Can't reach it"
+            h_flex flex_none px(10) pt(10) pb(4) gap(8) items_center text_size(11)
+              div flex_none font_semibold text_color("#dim")
+                "FAR"
+            h_flex id("spacr-row-repo:[\\"far\\",\\"/srv/api\\"]") flex_none h(32) px(10) gap(8) items_center rounded(6) cursor_pointer hover(bg("#hover")) on_click(fn) on_hover(fn)
+              div w(12) flex_none text_color("#dim")
+                ""
+              h_flex flex_1 min_w(0) whitespace_nowrap
+                div min_w(0) truncate text_color("#foreground")
+                  "api"
+              div w(140) flex_none truncate text_size(11) text_color("#dim")
+                "/srv"
+              div w(64) flex_none truncate text_size(11) text_color("#dim")
+                ""
+          Scrollbar(spacr-list) absolute inset_0
+      v_flex id("spacr-preview") flex_1 min_w(0) min_h(0) p(12) gap(4) rounded(8) border(1) border_color("#border") overflow_y_scroll
+        div flex_none font_semibold text_color("#foreground")
+          "Docs"
+        div flex_none text_color("#muted")
+          "~/docs"
+        div flex_none text_color("#muted")
+          "On this computer"
+        div flex_none pt(6) text_size(11) text_color("#dim")
+          "Spaces"
+        div flex_none text_color("#muted")
+          "None open"
+        div flex_none pt(6) text_size(11) text_color("#dim")
+          "Layout"
+        div flex_none text_color("#muted")
+          "write"
+        div flex_none text_color("#muted")
+          "Reading…"
+  h_flex flex_none h(32) gap(10) items_center
+    div flex_1 min_w(0) truncate text_size(11) text_color("#dim")
+      "↑↓ choose · ⇥ section · F1 keys · esc close"
+    h_flex id("spacr-back-button") flex_none h(32) px(12) items_center rounded(6) cursor_pointer on_click(fn) bg("#raised") border(1) border_color("#input") text_color("#foreground")
+      "Close"
+    h_flex id("spacr-primary") flex_none h(32) px(12) gap(6) items_center rounded(6) border(1) border_color("#input") text_color("#dim")
+      div flex_none frames(["⠋","⠙","⠹","⠸","⠼","⠴","⠦","⠧","⠇","⠏"], 90)
+      "Reading…""
+`;
+
+exports[`projects on the repo page the error sheet for a project's folder that is not there says how to fix it, and offers neither Undo nor Pick layout 1`] = `
+"v_flex id("spacr") relative size_full p(16) gap(10) bg("#popover") text_size(13) text_color("#foreground") on_key_down(fn) on_size_change(fn)
+  h_flex flex_none gap(10) items_center
+    div flex_none text_size(15) font_semibold
+      "Spacr"
+    div flex_1
+    div id("spacr-esc") flex_none px(6) py(2) rounded(5) text_size(11) text_color("#dim") cursor_pointer hover(bg("#hover") text_color("#foreground")) on_click(fn)
+      "Esc"
+  v_flex flex_1 min_w(0) min_h(0) gap(6)
+    h_flex flex_none h(36) px(10) gap(8) items_center rounded(8) border(1) border_color("#accent") bg("#background")
+      svg(mods/spacr/search.svg) size(15) flex_none text_color("#dim")
+      Input({"placeholder":"filter"}) flex_1 h_full text_color("#foreground")
+      div flex_none text_size(11) text_color("#dim")
+        "0"
+    div relative flex_1 min_h(0)
+      v_flex id("spacr-list") size_full overflow_y_scroll track_scroll({})
+      Scrollbar(spacr-list) absolute inset_0
+  h_flex flex_none h(32) gap(10) items_center
+    div flex_1 min_w(0) truncate text_size(11) text_color("#dim")
+      "esc close"
+  div absolute inset_0
+    div absolute inset_0 bg("#canvas") opacity(0.6)
+    h_flex absolute inset_0 p(24) items_center justify_center
+      v_flex id("spacr-sheet") w(640) max_w("100%") max_h("100%") p(16) gap(10) rounded(10) border(1) border_color("#border") bg("#popover") shadow_lg
+        h_flex flex_none gap(10) items_center
+          div flex_1 min_w(0) text_size(15) font_semibold text_color("#foreground")
+            "Couldn't plan the space"
+          div id("spacr-sheet-esc") flex_none px(6) py(2) rounded(5) text_size(11) text_color("#dim") cursor_pointer hover(bg("#hover") text_color("#foreground")) on_click(fn)
+            "Esc"
+        v_flex id("spacr-sheet-content") flex_1 min_h(0) gap(8) overflow_y_scroll
+          div flex_none text_color("#muted")
+            div text_size(11) text_color("#dim")
+              "Done so far"
+            "nothing"
+          h_flex flex_none gap(8) items_end
+            div flex_none text_color("#muted") flex_1 min_w(0)
+              div text_size(11) text_color("#dim")
+                "Failed"
+              "~/docs is not a folder on this computer"
+          div flex_none text_color("#muted")
+            "Next: make the folder, or change projects[1].folder in config.json, then try again."
+        h_flex flex_none gap(8) items_center justify_end
+          div flex_1 min_w(0) text_size(11) text_color("#dim")
+            ""
+          h_flex id("spacr-retry") flex_none h(32) px(12) items_center rounded(6) cursor_pointer on_click(fn) bg("#raised") border(1) border_color("#input") text_color("#foreground")
+            "Try again  R"
+          h_flex id("spacr-sheet-close") flex_none h(32) px(12) items_center rounded(6) cursor_pointer on_click(fn) bg("#raised") border(1) border_color("#input") text_color("#foreground")
+            "Close""
+`;
+
 exports[`at the default width Home before git has answered shows the space the dialog was opened from 1`] = `
 "v_flex id("spacr") relative size_full p(16) gap(10) bg("#popover") text_size(13) text_color("#foreground") on_key_down(fn) on_size_change(fn)
   h_flex flex_none gap(10) items_center
@@ -14390,7 +15046,7 @@ exports[`at the default width the keys sheet lists every key by what it is for, 
             div w(120) flex_none truncate text_color("#accent")
               "⌘J"
             div flex_1 min_w(0) truncate text_color("#foreground")
-              "Switch repo"
+              "Switch repo, or open a project"
             div flex_none text_size(11) text_color("#dim")
               "yours"
           h_flex flex_none gap(10) items_center
@@ -14745,7 +15401,7 @@ exports[`at the default width the keys sheet lists every key by what it is for, 
             div w(120) flex_none truncate text_color("#accent")
               "⌘J"
             div flex_1 min_w(0) truncate text_color("#foreground")
-              "Switch repo"
+              "Switch repo, or open a project"
             div flex_none text_size(11) text_color("#dim")
               "yours"
           div flex_none pt(6) text_size(11) font_semibold text_color("#dim")
@@ -25931,7 +26587,7 @@ exports[`at the narrow width the keys sheet lists every key by what it is for, m
             div w(120) flex_none truncate text_color("#accent")
               "⌘J"
             div flex_1 min_w(0) truncate text_color("#foreground")
-              "Switch repo"
+              "Switch repo, or open a project"
             div flex_none text_size(11) text_color("#dim")
               "yours"
           h_flex flex_none gap(10) items_center
@@ -26278,7 +26934,7 @@ exports[`at the narrow width the keys sheet lists every key by what it is for, m
             div w(120) flex_none truncate text_color("#accent")
               "⌘J"
             div flex_1 min_w(0) truncate text_color("#foreground")
-              "Switch repo"
+              "Switch repo, or open a project"
             div flex_none text_size(11) text_color("#dim")
               "yours"
           div flex_none pt(6) text_size(11) font_semibold text_color("#dim")

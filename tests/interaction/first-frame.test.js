@@ -1,5 +1,6 @@
 import { expect, mock, test } from "bun:test";
-import { storedSnapshot } from "../../mods/spacr/core/snapshot.js";
+import { PROJECTS_KEY, storedProjects, storedSnapshot } from "../../mods/spacr/core/snapshot.js";
+import { viewOf } from "../../mods/spacr/state/reducer.js";
 import { GITHUB_REPO, LIVE, PULLS, REPO } from "../support/samples.js";
 
 /** @type {string[]}  Every program, `hc` call and file read the mod starts, in order. */
@@ -8,6 +9,8 @@ const started = [];
 const stored = new Map();
 /** @type {{ space: string } | null}  The space the app has focused. */
 let focus = LIVE.focused;
+/** @type {import("../../mods/spacr/core/live.js").LiveSpace[]} */
+let spaces = LIVE.spaces;
 /** @type {string | null}  The person's config.json. */
 let config = null;
 /** @type {Promise<void> | null}  While set, no program answers before it settles. */
@@ -34,6 +37,7 @@ await mock.module("herdr", () => ({
   focused: () => focus,
   /** @param {string[]} args */
   hc: (args) => ran(["hc", ...args].join(" ")),
+  home: () => "/home/me",
   keys: () => [],
   knownAgents: () => Promise.resolve([]),
   machines: () => [{ name: null, layout: "ready" }],
@@ -47,7 +51,7 @@ await mock.module("herdr", () => ({
   },
   run: () => undefined,
   settings: () => ({}),
-  spaces: () => LIVE.spaces,
+  spaces: () => spaces,
   terminals: () => [],
   theme: () => new Proxy({}, { get: (_target, name) => `#${String(name)}` }),
   window: () => ({ visible: true }),
@@ -155,6 +159,44 @@ test("with no space open, the first frame is the repo page with the saved repos,
   } finally {
     focus = LIVE.focused;
     config = null;
+  }
+});
+
+test("in a project's space outside git the first frame is the repo page with the project highlighted, and nothing runs before it", async () => {
+  stored.set(PROJECTS_KEY, storedProjects([{ name: "Setup", folder: "~", machine: null, description: null, layout: "default" }]) ?? "");
+  spaces = [
+    ...LIVE.spaces,
+    {
+      id: "s-setup",
+      name: "Setup",
+      machine: null,
+      folder: "/home/me",
+      branch: null,
+      active: false,
+      status: null,
+      tabs: [{ id: "t-setup" }],
+    },
+  ];
+  focus = { space: "s-setup" };
+  try {
+    const { before, first, after } = await open();
+    expect(before).toEqual([]);
+    expect(first).toMatchObject({
+      source: { status: "none", notice: null },
+      page: { kind: "repos" },
+      home: { machine: null, folder: "/home/me" },
+    });
+    expect(viewOf(first, { ...LIVE, spaces, focused: focus }).highlighted).toMatchObject({
+      kind: "project",
+      title: "Setup",
+      current: true,
+    });
+    expect(after).not.toContain("git worktree list --porcelain");
+    expect(after).toContain("read /home/app/spacr/config.json");
+  } finally {
+    stored.delete(PROJECTS_KEY);
+    spaces = LIVE.spaces;
+    focus = LIVE.focused;
   }
 });
 

@@ -38,6 +38,12 @@ export class FakeHost {
   /** @type {string[][]} */
   hcCalls = [];
   /**
+   * A folder a space made in it gives as none, as Herdr's types allow for the home folder; null gives every folder as it is.
+   *
+   * @type {string | null}
+   */
+  unnamedFolder = null;
+  /**
    * The app's commands and the arguments each takes, as Herdr 0.1.21 lists them.
    *
    * @type {{ name: string, args: { name: string }[] }[]}
@@ -120,9 +126,9 @@ export class FakeHost {
         const folder = text("folder") ?? "";
         this.live.spaces.push({
           id: this.#id("sp"),
-          name: folder,
+          name: text("name") ?? folder,
           machine: text("machine") === "" ? null : text("machine"),
-          folder,
+          folder: folder === this.unnamedFolder ? "" : folder,
           branch: null,
           active: false,
           status: null,

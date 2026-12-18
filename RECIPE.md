@@ -25,6 +25,8 @@ shrink to one letter. From top to bottom:
     "+ New branch…".
   - Rows are 32 px high (44 px on the repo page when the folder shows under the name), 10 px side padding, 6 px rounded.
     The highlighted row has the `selected` fill; a hovered one the `hover` fill.
+  - The repo page lists the person's projects first, under PROJECTS: folders that each open as one space with no checkout,
+    with `●` when the person is in it, the folder in `dim`, and a machine tag for a project on another machine.
   - A space row: `●` in `accent` when a space is open on the checkout, `○` when not; the branch; "here" in `accent` for the
     space spacr was opened from; "missing" in `ansi3` when the folder is gone; `✎` in `ansi3` for uncommitted changes;
     `↑2 ↓3` in `dim`; the linked pull request's number in `ansi4`, its checks (`✓` `ansi2`, `✕` `ansi1`, `◐` `ansi3`) and
@@ -81,7 +83,7 @@ shrink to one letter. From top to bottom:
   `gpui-base`. Art: `search.svg`, `trash.svg`, `layers.svg`.
 - `herdr` functions: `spaces`, `panes`, `terminals`, `agents`, `focused`, `machines`, `knownAgents`, `commands`, `keys`,
   `settings`, `theme`, `window`, `props`, `checking`, `nextCommand`, `exec`, `hc`, `run`, `readTextFile`, `writeTextFile`,
-  `appHome`, `closeOverlay`, and `localStorage`.
+  `appHome`, `home`, `closeOverlay`, and `localStorage`.
 - App commands: `space.new`, `tab.new`, `pane.split`, `pane.rename`, `pane.focus`, `space.select`, `space.close`. Through
   `hc`: `send` (a typed line into a pane) and `machine ls --json` (why a machine is away).
 - Programs, through `exec` on the repo's machine: `git`, `gh` (optional), `wt` (optional, the Worktrunk engine), and `sh`

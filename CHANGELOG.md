@@ -23,6 +23,8 @@ The first release. Tested with Herdr app 0.1.21, herdr-core 0.1.23 and Worktrunk
 - Remove a space with its checkout, asking a second time when work would be lost; the branch is deleted only when you ask.
 - Two engines: plain `git worktree`, and Worktrunk's `wt`.
 - Repos and spaces on connected machines, with the repo page listing repos per machine.
+- Projects: folders listed under `projects` in `config.json`, such as your home folder, that the repo page shows first and
+  Enter opens as one space each, named after the project and laid out with its layout, or goes to when it is open.
 - With `gh` 2.81 or later signed in to several GitHub accounts, each repo's pull requests are read as the account with the most
   access to it, which spacr remembers per repo and names in the header; opening a pull request, a remote branch and the
   background fetch download as that account too, over https. No key is stored.

@@ -1,7 +1,16 @@
 import { describe, expect, test } from "bun:test";
 import { parseConfig } from "../../mods/spacr/core/config.js";
 import { highlightedChild } from "../../mods/spacr/core/home.js";
-import { INITIAL_STATE, canChange, failureActions, isNarrow, lossOf, reduce, viewOf } from "../../mods/spacr/state/reducer.js";
+import {
+  INITIAL_STATE,
+  canChange,
+  failureActions,
+  isNarrow,
+  lossOf,
+  projectWaits,
+  reduce,
+  viewOf,
+} from "../../mods/spacr/state/reducer.js";
 import { CLEAN, CONFIG, GITHUB, GITHUB_REPO, LIVE, NOW, PULLS, READY, REPO, SAVED, WITH_PULLS, branch } from "../support/samples.js";
 
 /** Home with the preview off, so a test sees only the effects of what it does. */
@@ -85,7 +94,7 @@ function removal(effects) {
 
 describe("opening", () => {
   test("with nothing saved, the repo of the focused space is read, in the folder its terminal is in", () => {
-    const opened = send(INITIAL_STATE, { kind: "opened", saved: null, known: [] });
+    const opened = send(INITIAL_STATE, { kind: "opened", saved: null, known: [], projects: [], home: "/home/me" });
     expect(opened.effects).toEqual([{ kind: "read", folder: "/code/app/web", machine: null }]);
     expect(opened.state).toMatchObject({ source: { status: "reading" }, reading: NOW });
   });
@@ -93,7 +102,7 @@ describe("opening", () => {
   test("with no space open, it opens on the repo page and reads the person's settings, for the folders to search", () => {
     const nowhere = reduce(
       INITIAL_STATE,
-      { kind: "opened", saved: null, known: [] },
+      { kind: "opened", saved: null, known: [], projects: [], home: "/home/me" },
       { ...LIVE, spaces: [], panes: [], focused: null },
       NOW,
     );
@@ -111,7 +120,7 @@ describe("opening", () => {
       pullScope: /** @type {const} */ ("auto"),
       pulls: null,
     };
-    const opened = send(INITIAL_STATE, { kind: "opened", saved, known: [] });
+    const opened = send(INITIAL_STATE, { kind: "opened", saved, known: [], projects: [], home: "/home/me" });
     expect(opened.effects).toEqual([{ kind: "read", folder: "/code/app/web", machine: null }]);
     expect(opened.state).toMatchObject({ source: { status: "ready", config: null, branchRows: 2, readAt: 1000 }, fetchedAt: 900 });
     expect(viewOf(opened.state, LIVE).sections.map((section) => [section.id, section.rows.length])).toEqual([
@@ -133,7 +142,7 @@ describe("opening", () => {
       pullScope: /** @type {const} */ ("auto"),
       pulls: old,
     };
-    const opened = send(INITIAL_STATE, { kind: "opened", saved, known: [] });
+    const opened = send(INITIAL_STATE, { kind: "opened", saved, known: [], projects: [], home: "/home/me" });
     expect(opened.effects).toEqual([{ kind: "read", folder: "/code/app/web", machine: null }]);
     expect(viewOf(opened.state, LIVE).sections[1]).toMatchObject({
       id: "pulls",
@@ -146,7 +155,13 @@ describe("opening", () => {
     expect(read.effects).toContainEqual({ kind: "pulls", github: GITHUB, machine: null, limit: 100, remembered: null });
     expect(read.state).toMatchObject({ pullsReading: true, pulls: old });
     const fresh = send(
-      send(INITIAL_STATE, { kind: "opened", saved: { ...saved, pulls: { ...PULLS, readAt: NOW - 119_000 } }, known: [] }).state,
+      send(INITIAL_STATE, {
+        kind: "opened",
+        saved: { ...saved, pulls: { ...PULLS, readAt: NOW - 119_000 } },
+        known: [],
+        projects: [],
+        home: "/home/me",
+      }).state,
       message,
     );
     expect(fresh.effects.some((effect) => effect.kind === "pulls")).toBe(false);
@@ -1264,7 +1279,7 @@ describe("pull requests", () => {
       pullScope: /** @type {const} */ ("review"),
       pulls: { ...PULLS, lists: { ...PULLS.lists, review: { numbers: [401], full: false } }, readAt: NOW - 120_000 },
     };
-    const opened = send({ ...INITIAL_STATE, preview: false }, { kind: "opened", saved, known: [] }).state;
+    const opened = send({ ...INITIAL_STATE, preview: false }, { kind: "opened", saved, known: [], projects: [], home: "/home/me" }).state;
     expect(opened.pullsAnswered).toBe(false);
     const read = send(opened, { kind: "read", repo: GITHUB_REPO, folder: "/code/app", config: CONFIG, problems: [], repoFile: null }).state;
     expect(sections(read).slice(1, 3)).toEqual([
@@ -1896,6 +1911,338 @@ describe("the repo page", () => {
     expect(typed.filter).toBe("");
     expect(far(opened, { kind: "command", command: "down" }).state.page).toMatchObject({ highlight: 'repo:[null,"/w/app/feat-export"]' });
     expect(far(opened, { kind: "command", command: "section_next" }).state.page).toMatchObject({ highlight: 'repo:["far","/srv/api"]' });
+  });
+});
+
+describe("projects", () => {
+  const { config: WITH_PROJECTS } = parseConfig(
+    JSON.stringify({
+      projects: [
+        { name: "Setup", folder: "~", description: "dotfiles and machine setup" },
+        { name: "Docs", folder: "~/docs", layout: "write" },
+        { name: "Notes", folder: "/srv/notes", machine: "far" },
+      ],
+      layouts: { write: { tabs: [{ panes: [{ command: "nvim" }] }] } },
+    }),
+  );
+  const [, DOCS, NOTES] = WITH_PROJECTS.projects;
+  if (DOCS === undefined || NOTES === undefined) {
+    throw new Error("the test projects cannot be used");
+  }
+  /** @type {import("../../mods/spacr/core/snapshot.js").SavedProject[]} */
+  const SAVED_PROJECTS = WITH_PROJECTS.projects.map(({ name, folder, machine, description, layout }) => ({
+    name,
+    folder,
+    machine,
+    description,
+    layout: layout.name,
+  }));
+  /** @type {import("../../mods/spacr/state/reducer.js").State} */
+  const KNOWN_HERE = { ...HOME, source: { ...HOME.source, config: WITH_PROJECTS }, settings: WITH_PROJECTS, homes: { "": "/home/me" } };
+  /** @type {import("../../mods/spacr/state/reducer.js").State} */
+  const OUTSIDE = { ...KNOWN_HERE, source: { status: "none", notice: null } };
+  /** @type {import("../../mods/spacr/core/live.js").Live} */
+  const WITH_FAR = { ...LIVE, machines: [...LIVE.machines, { name: "far", away: false }] };
+  /**
+   * @param {string} id
+   * @param {string} folder
+   * @returns {import("../../mods/spacr/core/live.js").LiveSpace}
+   */
+  const plain = (id, folder) => ({
+    id,
+    name: id,
+    machine: null,
+    folder,
+    branch: null,
+    active: false,
+    status: null,
+    tabs: [{ id: `t-${id}` }],
+  });
+  /** @type {import("../../mods/spacr/core/live.js").Live} */
+  const IN_SETUP = { ...WITH_FAR, spaces: [...LIVE.spaces, plain("s-setup", "/home/me")], focused: { space: "s-setup" } };
+
+  /**
+   * @param {import("../../mods/spacr/state/reducer.js").State} state
+   * @param {import("../../mods/spacr/state/reducer.js").Message | import("../../mods/spacr/state/reducer.js").Answer} message
+   * @param {import("../../mods/spacr/core/live.js").Live} [live]
+   */
+  function to(state, message, live = WITH_FAR) {
+    return reduce(state, asMessage(state, message), live, NOW);
+  }
+
+  /**
+   * The repo page, with the home folder on `far` read when the app knows that machine.
+   *
+   * @param {import("../../mods/spacr/state/reducer.js").State} state
+   * @param {string | null} highlight
+   * @param {import("../../mods/spacr/core/live.js").Live} [live]
+   */
+  function page(state, highlight, live = WITH_FAR) {
+    const opened = to(state, { kind: "command", command: "repos", fromKey: true }, live).state;
+    const homed = to(opened, { kind: "machine-home", machine: "far", folder: "/home/far" }, live).state;
+    return { ...homed, page: { kind: /** @type {const} */ ("repos"), filter: "", highlight } };
+  }
+
+  test("they come first on the repo page, in the config's order, and count with the repos; the filter matches the name, then the description", () => {
+    const opened = page(KNOWN_HERE, null);
+    const view = viewOf(opened, WITH_FAR);
+    expect(view.sections[0]).toMatchObject({ id: "projects", rows: [{ title: "Setup" }, { title: "Docs" }, { title: "Notes" }] });
+    expect(view.total).toBe(5);
+    const named = viewOf(to(opened, { kind: "repos-filter", text: "note" }).state, WITH_FAR);
+    expect(named.sections[0]?.rows).toMatchObject([{ title: "Notes", positions: [0, 1, 2, 3] }]);
+    const described = viewOf(to(opened, { kind: "repos-filter", text: "dotfiles" }).state, WITH_FAR);
+    expect(described.sections[0]?.rows).toMatchObject([{ title: "Setup", positions: [] }]);
+  });
+
+  test("the highlight starts on the repo Home shows, else on the project the person is in, else on the first row", () => {
+    const inDocs = { ...WITH_FAR, spaces: [...LIVE.spaces, plain("s-docs", "/home/me/docs")], focused: { space: "s-docs" } };
+    expect(viewOf(page(KNOWN_HERE, null, inDocs), inDocs).highlighted).toMatchObject({ kind: "repo", title: "app" });
+    expect(viewOf(page(OUTSIDE, null, inDocs), inDocs).highlighted).toMatchObject({ kind: "project", title: "Docs", current: true });
+    expect(viewOf(page(OUTSIDE, null), WITH_FAR).highlighted).toMatchObject({ kind: "project", title: "Setup", current: false });
+  });
+
+  test("Enter goes to the project's space when one is open, and else opens one, with the page giving way to its progress", () => {
+    expect(
+      to(page(KNOWN_HERE, "project:Setup", IN_SETUP), { kind: "command", command: "confirm", fromKey: true }, IN_SETUP).effects,
+    ).toEqual([{ kind: "go", space: "s-setup", project: "Setup" }]);
+    const opening = to(page(KNOWN_HERE, "project:Docs"), { kind: "command", command: "confirm", fromKey: true });
+    expect(opening.effects).toEqual([{ kind: "project", project: DOCS, replace: null }]);
+    expect(opening.state).toMatchObject({
+      page: null,
+      sheet: null,
+      progress: {
+        title: "Opening a space for Docs",
+        steps: ["plan", "space", "layout", "show"],
+        step: "plan",
+        layout: "write",
+        machine: null,
+        again: { kind: "project", name: "Docs" },
+      },
+    });
+    const remote = to(page(KNOWN_HERE, "project:Notes"), { kind: "command", command: "confirm", fromKey: true });
+    expect(remote.effects).toEqual([{ kind: "project", project: NOTES, replace: null }]);
+  });
+
+  test("Enter does nothing, and is not kept for later, until the config and the machine's home folder are read and while the machine is away", () => {
+    const confirm = /** @type {const} */ ({ kind: "command", command: "confirm", fromKey: true });
+    const unread = page({ ...KNOWN_HERE, settings: null, savedProjects: SAVED_PROJECTS }, "project:Docs");
+    expect(projectWaits(unread, WITH_FAR, null)).toBe("reading");
+    expect(to(unread, confirm)).toEqual({ state: unread, effects: [] });
+    const asking = { ...page(KNOWN_HERE, "project:Notes"), homes: { "": "/home/me", far: null } };
+    expect(projectWaits(asking, WITH_FAR, "far")).toBe("reading");
+    expect(to(asking, confirm)).toEqual({ state: asking, effects: [] });
+    /** @type {import("../../mods/spacr/core/live.js").Live} */
+    const away = { ...LIVE, machines: [...LIVE.machines, { name: "far", away: true }] };
+    const out = page(KNOWN_HERE, "project:Notes");
+    expect(projectWaits(out, away, "far")).toBe("away");
+    expect(to(out, confirm, away)).toEqual({ state: out, effects: [] });
+    expect(projectWaits({ ...out, abandoned: true }, WITH_FAR, "far")).toBe("finishing");
+    expect(to({ ...out, abandoned: true }, confirm).state.note).toBe("The work you stopped is still finishing its last step.");
+    const unknown = page(KNOWN_HERE, "project:Notes", LIVE);
+    expect(projectWaits(unknown, LIVE, "far")).toBeNull();
+    expect(to(unknown, confirm, LIVE).effects).toEqual([{ kind: "project", project: NOTES, replace: null }]);
+  });
+
+  test("Enter goes to a space open in a project's full path on a machine that is away, its home folder not known", () => {
+    /** @type {import("../../mods/spacr/core/live.js").Live} */
+    const away = {
+      ...LIVE,
+      machines: [...LIVE.machines, { name: "far", away: true }],
+      spaces: [...LIVE.spaces, { ...plain("s-notes", "/srv/notes"), machine: "far" }],
+    };
+    const out = { ...page(KNOWN_HERE, "project:Notes", away), homes: { "": "/home/me" } };
+    expect(to(out, { kind: "command", command: "confirm", fromKey: true }, away).effects).toEqual([
+      { kind: "go", space: "s-notes", project: "Notes" },
+    ]);
+  });
+
+  test("the home folder on each machine the app knows that a project is on is asked for once; one that could not be read is asked again", () => {
+    const opened = to(KNOWN_HERE, { kind: "command", command: "repos", fromKey: true });
+    expect(opened.effects).toContainEqual({ kind: "machine-home", machine: "far" });
+    expect(opened.state.homes).toEqual({ "": "/home/me", far: null });
+    const again = to(to(opened.state, { kind: "command", command: "back", fromKey: true }).state, {
+      kind: "command",
+      command: "repos",
+      fromKey: true,
+    });
+    expect(again.effects.filter((effect) => effect.kind === "machine-home")).toEqual([]);
+    const failed = to(opened.state, { kind: "machine-home", machine: "far", folder: null }).state;
+    expect(failed.homes).toEqual({ "": "/home/me" });
+    const back = to(failed, { kind: "command", command: "back", fromKey: true }).state;
+    expect(to(back, { kind: "command", command: "repos", fromKey: true }).effects).toContainEqual({ kind: "machine-home", machine: "far" });
+    expect(
+      to(KNOWN_HERE, { kind: "command", command: "repos", fromKey: true }, LIVE).effects.filter((effect) => effect.kind === "machine-home"),
+    ).toEqual([]);
+  });
+
+  test("Remove and options do nothing on a project's row", () => {
+    const on = page(KNOWN_HERE, "project:Docs");
+    expect(to(on, { kind: "command", command: "remove", fromKey: true })).toEqual({ state: on, effects: [] });
+    expect(to(on, { kind: "command", command: "options", fromKey: true })).toEqual({ state: on, effects: [] });
+  });
+
+  test("opened in a project's space outside git with no saved list, it shows the repo page with nothing read but the config", () => {
+    const opened = reduce(
+      INITIAL_STATE,
+      { kind: "opened", saved: null, known: [], projects: SAVED_PROJECTS, home: "/home/me" },
+      IN_SETUP,
+      NOW,
+    );
+    expect(opened.state).toMatchObject({ source: { status: "none", notice: null }, page: { kind: "repos" } });
+    expect(viewOf(opened.state, IN_SETUP).highlighted).toMatchObject({ kind: "project", title: "Setup", current: true });
+    expect(opened.effects).toEqual([
+      { kind: "fill", field: "repos", text: "" },
+      { kind: "focus", field: "repos" },
+      { kind: "machine-home", machine: "far" },
+      { kind: "resolve", machine: null, folders: ["/code/app", "/w/app/feat-export"] },
+      { kind: "settings" },
+    ]);
+  });
+
+  test("it reads the repo as before when the space is in git, when a list was saved for its folder, or when the project's home is not known yet", () => {
+    /** @param {import("../../mods/spacr/core/live.js").Live} live @param {Partial<import("../../mods/spacr/state/reducer.js").Message & { kind: "opened" }>} [more] */
+    const opening = (live, more = {}) =>
+      reduce(
+        INITIAL_STATE,
+        { kind: "opened", saved: null, known: [], projects: SAVED_PROJECTS, home: "/home/me", ...more },
+        live,
+        NOW,
+      ).effects.map((effect) => effect.kind);
+    const inGit = { ...IN_SETUP, spaces: [...LIVE.spaces, { ...plain("s-setup", "/home/me"), branch: "main" }] };
+    expect(opening(inGit)).toEqual(["read"]);
+    const saved = {
+      repo: REPO,
+      readAt: 1000,
+      fetchedAt: 900,
+      branchRows: 2,
+      pullRows: 5,
+      pullScope: /** @type {const} */ ("auto"),
+      pulls: null,
+    };
+    expect(opening(IN_SETUP, { saved })).toEqual(["read"]);
+    const farHome = {
+      ...WITH_FAR,
+      spaces: [...LIVE.spaces, { ...plain("s-far", "/home/far"), machine: "far" }],
+      focused: { space: "s-far" },
+    };
+    expect(opening(farHome, { projects: [{ name: "Far", folder: "~", machine: "far", description: null, layout: "default" }] })).toEqual([
+      "read",
+    ]);
+  });
+
+  test("in a project's space the repo page gives no 'not in a git repository' notice; elsewhere it does", () => {
+    /** @type {import("../../mods/spacr/state/reducer.js").Answer} */
+    const outside = { kind: "read", repo: null, folder: "/home/me", config: WITH_PROJECTS, problems: [], repoFile: null };
+    const reading = { ...INITIAL_STATE, homes: { "": "/home/me" } };
+    expect(to(reading, outside, IN_SETUP).state.source).toEqual({ status: "none", notice: null });
+    expect(to(reading, outside).state.source).toEqual({ status: "none", notice: "/home/me is not in a git repository." });
+    const switching = { ...reading, target: { folder: "/home/me", machine: null } };
+    expect(to(switching, outside, IN_SETUP).state.source).toEqual({ status: "none", notice: "/home/me is not in a git repository." });
+  });
+
+  test("the projects are saved for the next open when a config read changes them, and only then", () => {
+    const first = to({ ...INITIAL_STATE, homes: { "": "/home/me" } }, { kind: "settings", config: WITH_PROJECTS, problems: [] });
+    expect(first.effects).toContainEqual({ kind: "save-projects", projects: SAVED_PROJECTS });
+    expect(to(first.state, { kind: "settings", config: WITH_PROJECTS, problems: [] }).effects).toEqual([]);
+    expect(to(first.state, { kind: "settings", config: CONFIG, problems: [] }).effects).toContainEqual({
+      kind: "save-projects",
+      projects: [],
+    });
+  });
+
+  /** @type {import("../../mods/spacr/flows/create.js").CreateFailure} */
+  const missing = {
+    step: "plan",
+    done: [],
+    failure: {
+      kind: "program",
+      invocation: { program: "sh", args: [], machine: "far" },
+      outcome: { kind: "not-run", reason: "machine-unreachable", why: "timed out" },
+    },
+    made: null,
+  };
+
+  test("a failure stays on its sheet, also outside git, is never a machine's banner, and reads nothing; closing it goes back to the page", () => {
+    const opening = to(page(OUTSIDE, "project:Notes"), { kind: "command", command: "confirm", fromKey: true }).state;
+    const failed = to(opening, { kind: "create-failed", error: missing });
+    expect(failed.effects).toEqual([]);
+    expect(failed.state).toMatchObject({
+      banner: null,
+      progress: null,
+      page: null,
+      sheet: { kind: "failure", step: "plan", done: [], again: { kind: "project", name: "Notes" }, made: null },
+    });
+    expect(failureActions(failed.state, WITH_FAR)).toEqual({ retry: true, open: null, undo: null, pick: false });
+    const away = { ...LIVE, machines: [...LIVE.machines, { name: "far", away: true }] };
+    expect(failureActions(failed.state, away)).toEqual({ retry: false, open: null, undo: null, pick: false });
+    expect(to(failed.state, { kind: "command", command: "undo", fromKey: true }).effects).toEqual([]);
+    expect(to(failed.state, { kind: "command", command: "pick_layout", fromKey: true }).effects).toEqual([]);
+    const closed = to(failed.state, { kind: "command", command: "back", fromKey: true });
+    expect(closed.state).toMatchObject({ sheet: null, page: { kind: "repos", highlight: "project:Notes" } });
+    expect(closed.effects).toContainEqual({ kind: "reveal", child: 3 });
+  });
+
+  test("trying again closes the half-made space first, and the space the try made can be opened as it is", () => {
+    const opening = to(page(KNOWN_HERE, "project:Docs"), { kind: "command", command: "confirm", fromKey: true }).state;
+    /** @type {import("../../mods/spacr/flows/create.js").CreateFailure} */
+    const error = {
+      step: "layout",
+      done: ["plan", "space"],
+      failure: { kind: "command-unseen", name: "tab.new", args: {}, seconds: 10 },
+      made: "s-docs",
+    };
+    const failed = to(opening, { kind: "create-failed", error }).state;
+    const half = { ...WITH_FAR, spaces: [...LIVE.spaces, plain("s-docs", "/home/me/docs")] };
+    expect(failureActions(failed, half)).toEqual({ retry: true, open: "s-docs", undo: null, pick: false });
+    expect(to(failed, { kind: "command", command: "retry", fromKey: true }, half).effects).toEqual([
+      { kind: "project", project: DOCS, replace: "s-docs" },
+    ]);
+    expect(to(failed, { kind: "command", command: "open_as_is", fromKey: true }, half).effects).toContainEqual({
+      kind: "go",
+      space: "s-docs",
+      project: "Docs",
+    });
+  });
+
+  test("going to a project's space that is gone shows the failure, and reads nothing", () => {
+    const going = page(KNOWN_HERE, "project:Setup", IN_SETUP);
+    /** @type {import("../../mods/spacr/flows/host.js").Failure} */
+    const failure = { kind: "command-refused", name: "space.select", args: {}, detail: "no such space" };
+    const failed = to(going, { kind: "go-failed", failure, project: "Setup" }, IN_SETUP);
+    expect(failed.effects).toEqual([]);
+    expect(failed.state).toMatchObject({ page: null, sheet: { kind: "failure", step: "show", again: { kind: "project", name: "Setup" } } });
+  });
+
+  test("stopping a project's work reads nothing, before or after its last step ends", () => {
+    const opening = to(page(OUTSIDE, "project:Docs"), { kind: "command", command: "confirm", fromKey: true }).state;
+    const stopped = to(to(opening, { kind: "command", command: "back", fromKey: true }).state, {
+      kind: "command",
+      command: "confirm",
+      fromKey: true,
+    });
+    expect(stopped.effects).toEqual([{ kind: "stop" }]);
+    const settled = to(stopped.state, { kind: "settled", error: null });
+    expect(settled.effects).toEqual([{ kind: "close" }]);
+    expect(to(stopped.state, { kind: "settled", error: { ...missing, made: "s-docs" } }).effects).toEqual([]);
+  });
+
+  test("switching repo keeps the home folders and the projects saved last time", () => {
+    const held = { ...page({ ...KNOWN_HERE, savedProjects: SAVED_PROJECTS }, null), homes: { "": "/home/me", far: "/home/far" } };
+    const switched = to(held, { kind: "switched", folder: "/srv/api", machine: "far", saved: null }).state;
+    expect(switched).toMatchObject({ homes: { "": "/home/me", far: "/home/far" }, savedProjects: SAVED_PROJECTS });
+  });
+
+  test("a project's row knows its spaces before its machine's home folder is known only when its folder is a full path and no space there gives none", () => {
+    const known = page(KNOWN_HERE, null, IN_SETUP);
+    expect(viewOf(known, IN_SETUP).sections[0]?.rows.map((row) => row.kind === "project" && row.spaces?.map((space) => space.id))).toEqual([
+      ["s-setup"],
+      [],
+      [],
+    ]);
+    const unread = { ...known, homes: { "": "/home/me", far: null } };
+    expect(viewOf(unread, IN_SETUP).sections[0]?.rows.at(-1)).toMatchObject({ kind: "project", spaces: [], reading: true });
+    const homeless = { ...IN_SETUP, spaces: [...IN_SETUP.spaces, { ...plain("s-far", ""), machine: "far" }] };
+    expect(viewOf(unread, homeless).sections[0]?.rows.at(-1)).toMatchObject({ kind: "project", spaces: null, reading: true });
   });
 });
 

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { parseSnapshot, savedKey, savedRepos, storedSnapshot } from "../../mods/spacr/core/snapshot.js";
+import { parseProjects, parseSnapshot, savedKey, savedRepos, storedProjects, storedSnapshot } from "../../mods/spacr/core/snapshot.js";
 import { GITHUB_REPO, NOW, PULLS, REPO, branch, pull } from "../support/samples.js";
 
 /** @type {import("../../mods/spacr/core/snapshot.js").Snapshot} */
@@ -164,4 +164,19 @@ test("the repos with a saved list come back newest first from the list alone, ea
   ]);
   expect(savedRepos(null)).toEqual([]);
   expect(savedRepos(second.indexText.replace('"version":4', '"version":3'))).toEqual([]);
+});
+
+test("the projects read back as they were saved; none are stored as no key, and another version's read as none", () => {
+  /** @type {import("../../mods/spacr/core/snapshot.js").SavedProject[]} */
+  const projects = [
+    { name: "Setup", folder: "~", machine: null, description: null, layout: "default" },
+    { name: "Notes", folder: "/srv/notes", machine: "nas", description: "What I write down", layout: "write" },
+  ];
+  const text = storedProjects(projects);
+  expect(parseProjects(text)).toEqual(projects);
+  expect(storedProjects([])).toBeNull();
+  expect(parseProjects(null)).toEqual([]);
+  expect(parseProjects(text?.replace('"version":4', '"version":3') ?? null)).toEqual([]);
+  expect(parseProjects("{")).toEqual([]);
+  expect(parseProjects(JSON.stringify({ version: 4, projects: [{ name: "Setup" }, ...projects] }))).toEqual(projects);
 });

@@ -44,7 +44,7 @@ const GLYPHS = {
  */
 const KEY_HELP = [
   { group: "Everywhere", commands: ["keys"], does: "Show or hide these keys" },
-  { group: "Everywhere", commands: ["repos"], does: "Switch repo" },
+  { group: "Everywhere", commands: ["repos"], does: "Switch repo, or open a project" },
   { group: "Everywhere", commands: ["refresh"], does: "Fetch and read everything again" },
   { group: "Everywhere", commands: ["preview"], does: "Show or hide the preview" },
   { group: "Everywhere", commands: ["back"], does: "Clear the filter, go back, or close" },

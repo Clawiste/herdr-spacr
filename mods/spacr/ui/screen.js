@@ -3,7 +3,9 @@ import { h_flex, v_flex } from "gpui-base";
 import { age } from "../core/age.js";
 import { fetchAccount } from "../core/github.js";
 import { nameCheck, primaryAction } from "../core/home.js";
-import { planLayout } from "../core/layout-plan.js";
+import { planLayout, projectValues } from "../core/layout-plan.js";
+import { projectFolder } from "../core/live.js";
+import { machineKey } from "../core/repos.js";
 import {
   canChange,
   chooserFor,
@@ -14,6 +16,8 @@ import {
   layoutChoice,
   lossOf,
   previewShown,
+  projectWaits,
+  projectsOf,
   wantedOf,
 } from "../state/reducer.js";
 import { chip, primaryButton, secondaryButton, waitingButton } from "./buttons.js";
@@ -122,6 +126,19 @@ function bannerLine(banner, { source, now }, palette, onAsk) {
  * @returns {import("./preview.js").LayoutShown | null}  The layout row's own layout, or the one the row's space would be made with; null when there is none or git has not answered.
  */
 function layoutShown(state, row) {
+  if (row?.kind === "project") {
+    const project = state.settings?.projects.find((each) => each.name === row.title);
+    const home = state.homes[machineKey(row.machine)] ?? null;
+    if (project === undefined || row.spaces?.length !== 0) {
+      return null;
+    }
+    const folder = home === null ? project.folder : projectFolder(project.folder, home);
+    return {
+      named: project.layout,
+      unapproved: false,
+      plan: planLayout(project.layout, projectValues(project.machine, folder), project.machine, null),
+    };
+  }
   const wanted = row === null ? null : row.kind === "layout" ? chooserFor(state) : wantedOf(row);
   const choice = wanted === null ? null : layoutChoice(state, wanted);
   if (row === null || choice === null || state.source.status !== "ready") {
@@ -225,7 +242,7 @@ export function screen({
     home: state.home,
     now,
     empty:
-      onPage?.kind === "repos" && view.total === 0
+      onPage?.kind === "repos" && view.total === projectsOf(state).length
         ? v_flex()
             .flex_none()
             .px(10)
@@ -282,7 +299,8 @@ export function screen({
       });
   const shown =
     preview === null ? list : narrow ? preview : h_flex().flex_1().min_h(0).gap(PREVIEW_GAP).items_stretch().child(list).child(preview);
-  const notice = source.status === "none" ? div().flex_none().text_color(palette.muted).child(source.notice) : null;
+  const notice =
+    source.status === "none" && source.notice !== null ? div().flex_none().text_color(palette.muted).child(source.notice) : null;
   const body =
     onPage?.kind === "repos"
       ? v_flex()
@@ -303,7 +321,7 @@ export function screen({
     onPage?.kind === "repos"
       ? hintLine([
           moves,
-          [keyOf("section_next"), "machine"],
+          [keyOf("section_next"), view.sections.some((section) => section.id === "projects") ? "section" : "machine"],
           [keyOf("keys"), "keys"],
           [keyOf("back"), source.status === "none" ? "close" : "back"],
         ])
@@ -331,9 +349,16 @@ export function screen({
   /** @type {import("gpui-kit").Element[]} */
   const actions = [];
   if (onPage?.kind === "repos") {
+    const goes = primaryAction(row)?.kind === "go";
+    const waits = row?.kind === "project" && !goes ? projectWaits(state, live, row.machine) : null;
     actions.push(
       secondaryButton("spacr-back-button", source.status === "none" ? "Close" : "Back", palette, onClose),
       ...(row?.kind === "repo" ? [primaryButton("spacr-primary", withKey("Open repo", enter), palette, onConfirm)] : []),
+      ...(row?.kind !== "project"
+        ? []
+        : waits === null
+          ? [primaryButton("spacr-primary", withKey(goes ? "Go to space" : "Open space", enter), palette, onConfirm)]
+          : [waitingButton("spacr-primary", { finishing: "Finishing…", reading: "Reading…", away: "Machine away" }[waits], palette)]),
     );
   } else if (onPage !== null) {
     const layout = row?.kind === "layout" ? row.title : null;
@@ -374,7 +399,7 @@ export function screen({
       );
     }
   }
-  if (primary !== null && primary.kind !== "switch") {
+  if (primary !== null && primary.kind !== "switch" && primary.kind !== "project") {
     const label = {
       go: "Go to space",
       create: row?.kind === "checkout" ? "Open space" : "Create space",

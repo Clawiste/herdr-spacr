@@ -30,6 +30,18 @@ import { hasControlCharacter, invisibleCharacter, quotedPlaceholder, templatePro
 
 /** @typedef {{ name: string, origin: Origin, layout: Layout }} NamedLayout */
 
+/**
+ * A folder of the person's that opens as one space, with no checkout.
+ *
+ * @typedef {object} Project
+ * @property {string} name  Its space's name too.
+ * @property {string} folder  A full path, `~`, or a path under `~/`, with no `/` at its end; `~` is the home folder on its machine.
+ * @property {string | null} machine  null for this computer.
+ * @property {string | null} description
+ * @property {NamedLayout} layout  Spacr's own or the person's, never a repo's.
+ * @property {string} place  Where it is written in config.json, such as `projects[2]`.
+ */
+
 /** @typedef {"branch" | "pr" | "new"} RuleSource */
 
 /**
@@ -71,6 +83,7 @@ import { hasControlCharacter, invisibleCharacter, quotedPlaceholder, templatePro
  * @property {string[]} roots  The folders on this computer the repo page looks for repos in; `~` is the home folder.
  * @property {number} rootDepth  How many folders deep under a root a repo may be: from 1 to 6, as `root_depth`.
  * @property {Record<string, string[]>} machineRoots  The folders on each other machine the repo page looks in, by the machine's name.
+ * @property {Project[]} projects  In the order config.json lists them.
  */
 
 /**
@@ -85,10 +98,24 @@ import { hasControlCharacter, invisibleCharacter, quotedPlaceholder, templatePro
 const SUPPORTED_VERSION = 1;
 // The approvals file holds the text of each repo file approved, and the app reads at most 1 MiB of it.
 export const REPO_FILE_LIMIT = 32 * 1024;
-export const USER_KEYS = ["version", "engine", "roots", "root_depth", "machines", "new_branch", "fetch", "list", "pr", "layouts", "rules"];
+export const USER_KEYS = [
+  "version",
+  "engine",
+  "roots",
+  "root_depth",
+  "machines",
+  "projects",
+  "new_branch",
+  "fetch",
+  "list",
+  "pr",
+  "layouts",
+  "rules",
+];
 export const REPO_KEYS = ["version", "new_branch", "layouts", "rules"];
 export const PANE_KEYS = ["name", "cwd", "split", "of", "command", "agent", "args", "prompt"];
 export const RULE_KEYS = ["layout", "source", "repo", "branch", "machine"];
+const PROJECT_KEYS = ["name", "folder", "layout", "machine", "description"];
 export const SECTION_KEYS = {
   new_branch: ["base"],
   fetch: ["interval_minutes"],
@@ -126,6 +153,7 @@ const BUILT_IN_SETTINGS = {
   roots: [],
   rootDepth: 3,
   machineRoots: {},
+  projects: [],
 };
 
 /**
@@ -634,6 +662,10 @@ function parseLayer(text, file, report) {
       }
     }
   }
+  const projects = file === "user" ? readProjects(root["projects"], byName(layer.layouts), report) : null;
+  if (projects !== null) {
+    layer.settings.projects = projects;
+  }
   const rules = root["rules"];
   if (rules !== undefined && !Array.isArray(rules)) {
     report("rules", "must be a list of rules", 'write "rules": [{ "source": "pr", "layout": "review" }]');
@@ -775,6 +807,124 @@ function readSettings(root, layer, report) {
 }
 
 /**
+ * @param {NamedLayout[]} layouts  In the order their files are read.
+ * @returns {[NamedLayout, ...NamedLayout[]]}  Spacr's own layout and these, each name once: a later layout replaces an earlier one of the same name.
+ */
+function byName(layouts) {
+  /** @type {[NamedLayout, ...NamedLayout[]]} */
+  const named = [BUILT_IN_LAYOUT];
+  for (const layout of layouts) {
+    const at = named.findIndex((known) => known.name === layout.name);
+    named.splice(at === -1 ? named.length : at, at === -1 ? 0 : 1, layout);
+  }
+  return named;
+}
+
+/**
+ * Reads the projects, each one alone: a project that is wrong is reported and
+ * skipped, and the rest are kept.
+ *
+ * @param {unknown} value
+ * @param {NamedLayout[]} layouts  Spacr's own and the person's.
+ * @param {Report} report
+ * @returns {Project[] | null}  null when the key is absent or not a list.
+ */
+function readProjects(value, layouts, report) {
+  const example = 'write "projects": [{ "name": "Setup", "folder": "~" }]';
+  if (value === undefined) {
+    return null;
+  }
+  if (!Array.isArray(value)) {
+    report("projects", "must be a list of projects", example);
+    return null;
+  }
+  const names = layouts.map((layout) => layout.name);
+  /** @type {unknown[]} */
+  const items = value;
+  /** @type {Project[]} */
+  const projects = [];
+  for (const [index, item] of items.entries()) {
+    const place = `projects[${String(index)}]`;
+    if (!isRecord(item)) {
+      report(place, "must be an object", example);
+      continue;
+    }
+    reportUnknownKeys(item, PROJECT_KEYS, place, report);
+    const { name, folder: written, machine } = item;
+    let valid = true;
+    if (typeof name !== "string" || name.trim() === "") {
+      report(inside(place, "name"), 'must be a name, such as "Setup"', 'write "name": "Setup"');
+      valid = false;
+    } else if (hasControlCharacter(name)) {
+      report(inside(place, "name"), "must not hold a control character, such as a line break", "write the name on one line");
+      valid = false;
+    } else if (hidesCharacter(name, inside(place, "name"), report)) {
+      valid = false;
+    }
+    if (typeof written !== "string" || !(written.startsWith("/") || written === "~" || written.startsWith("~/"))) {
+      report(
+        inside(place, "folder"),
+        "must be a full path, or ~, or start with ~/ for the home folder",
+        'write for example "~" or "/srv/notes"',
+      );
+      valid = false;
+    } else if (hasControlCharacter(written)) {
+      report(inside(place, "folder"), "must not hold a control character, such as a line break", "write the folder's path on one line");
+      valid = false;
+    } else if (hidesCharacter(written, inside(place, "folder"), report)) {
+      valid = false;
+    }
+    const given = optionalText(item, "layout", place, report);
+    const wanted = given ?? "default";
+    const found = given === undefined ? undefined : layouts.find((known) => known.name === wanted);
+    /** @type {NamedLayout | null} */
+    let layout = null;
+    if (given !== undefined && found === undefined) {
+      const like = closest(wanted, names);
+      report(
+        inside(place, "layout"),
+        `no layout named ${JSON.stringify(wanted)}${like === null ? "" : ` — did you mean ${JSON.stringify(like)}?`}`,
+        `write one of: ${names.join(", ")}; a project can't use a layout from a repo's .spacr.json`,
+      );
+    } else if (found !== undefined && found.layout.tabs[0].pane.cwd !== null) {
+      report(
+        given === null ? place : inside(place, "layout"),
+        `${JSON.stringify(found.name)} starts its first pane in a folder of its own (cwd), and a project's space has to start in the project's folder`,
+        'remove "cwd" from the first pane of its first tab, or name another layout',
+      );
+    } else if (found !== undefined) {
+      layout = found;
+    }
+    if (machine !== undefined && (typeof machine !== "string" || machine === "")) {
+      report(inside(place, "machine"), 'must be a machine\'s name, such as "nas"', "leave it out for this computer");
+      valid = false;
+    } else if (typeof machine === "string" && hidesCharacter(machine, inside(place, "machine"), report)) {
+      valid = false;
+    }
+    const description = optionalText(item, "description", place, report);
+    if (!valid || typeof name !== "string" || typeof written !== "string" || layout === null || description === undefined) {
+      continue;
+    }
+    const folder = written.replace(/(.)\/+$/, "$1");
+    const on = typeof machine === "string" ? machine : null;
+    const named = projects.find((known) => known.name === name);
+    const same = projects.find((known) => known.machine === on && known.folder === folder);
+    if (named !== undefined) {
+      report(inside(place, "name"), `${JSON.stringify(name)} is already the name of ${named.place}`, "give each project its own name");
+    } else if (same !== undefined) {
+      report(
+        inside(place, "folder"),
+        `is already the folder of ${same.place} (${JSON.stringify(same.name)}) on ${on ?? "this computer"}`,
+        "one project per folder; Enter would open the same space for both",
+      );
+    } else {
+      projects.push({ name, folder, machine: on, description, layout, place });
+    }
+  }
+  return projects;
+}
+
+/**
  * The config, in three layers, later winning: spacr's built-in settings, the
  * person's config.json, and the repo's .spacr.json, which may set only
  * layouts, rules and the base of new branches. Whatever is wrong is reported
@@ -810,12 +960,7 @@ export function parseConfig(userText, repoText = null, here = null) {
   } else if (repoText !== null) {
     layers.push(parseLayer(repoText, "repo", reporter("repo", problems)));
   }
-  /** @type {[NamedLayout, ...NamedLayout[]]} */
-  const layouts = [BUILT_IN_LAYOUT];
-  for (const layout of layers.flatMap((layer) => layer.layouts)) {
-    const at = layouts.findIndex((known) => known.name === layout.name);
-    layouts.splice(at === -1 ? layouts.length : at, at === -1 ? 0 : 1, layout);
-  }
+  const layouts = byName(layers.flatMap((layer) => layer.layouts));
   const names = layouts.map((layout) => layout.name);
   /** @type {Rule[]} */
   const rules = [];

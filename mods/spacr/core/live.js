@@ -91,3 +91,44 @@ export function spaceShowing(live, machine, checkouts, path) {
   const showing = spacesShowing(live, machine, checkouts, path);
   return showing.find((space) => space.id === live.focused?.space) ?? showing[0];
 }
+
+/**
+ * @param {string} folder  A project's folder: a full path, `~`, or a path under `~/`.
+ * @param {string} home  The home folder on the project's machine.
+ * @returns {string}  The folder as a full path.
+ */
+export function projectFolder(folder, home) {
+  return folder.startsWith("~") ? home + folder.slice(1) : folder;
+}
+
+/**
+ * The spaces of a project: those on its machine made in exactly its folder.
+ * Where their terminals have gone since does not count, and neither does a
+ * space made in a folder inside it.
+ *
+ * @param {Live} live
+ * @param {{ folder: string, machine: string | null }} project
+ * @param {string | null} home  The home folder on the project's machine, which a space made there may give as its folder by
+ *   giving none; null when it is not known.
+ * @returns {LiveSpace[] | null}  The one the person is in first, then the rest in the sidebar's order; null while the home folder is
+ *   not known and is needed: the folder starts with `~`, or none of the machine's spaces is in the folder and one of them gives none.
+ */
+export function projectSpaces(live, { folder, machine }, home) {
+  if (home === null && folder.startsWith("~")) {
+    return null;
+  }
+  const there = live.spaces.filter((space) => space.machine === machine);
+  const path = home === null ? folder : projectFolder(folder, home);
+  const found = there
+    .filter((space) => (space.folder === "" ? home : space.folder) === path)
+    .sort((a, b) => Number(b.id === live.focused?.space) - Number(a.id === live.focused?.space));
+  return home === null && found.length === 0 && there.some((space) => space.folder === "") ? null : found;
+}
+
+/**
+ * @param {string} machine
+ * @returns {string}  What to say of a machine's name that Herdr does not know.
+ */
+export function unknownMachine(machine) {
+  return `Herdr knows no machine named ${machine}`;
+}

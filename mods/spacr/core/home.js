@@ -27,8 +27,10 @@ import { spaceShowing } from "./live.js";
  *   | { kind: "scope", scope: import("./github.js").Scope }
  *   | { kind: "pulls-off" }
  *   | { kind: "unfold", section: Foldable }
- *   | { kind: "switch", machine: string | null, folder: string }} Action
- *   `pulls-off`: tells why pull requests are off. `switch`: shows the repo the folder is in on Home.
+ *   | { kind: "switch", machine: string | null, folder: string }
+ *   | { kind: "project", name: string }} Action
+ *   `pulls-off`: tells why pull requests are off. `switch`: shows the repo the folder is in on Home. `project`: opens the
+ *   project's space, or goes to the one the work finds open.
  */
 
 /** @typedef {"spaces" | "pulls" | "branches"} Foldable  A Home section the person can fold away under its header. */
@@ -91,11 +93,11 @@ import { spaceShowing } from "./live.js";
 
 /** @typedef {RowBase & { kind: "folded", section: Foldable, hidden: number }} FoldedRow  Stands for a folded section's rows. */
 
-/** @typedef {CheckoutRow | PullRow | PullsOffRow | PullsNoneRow | BranchRow | NewRow | MoreRow | LayoutRow | FoldedRow | import("./repos.js").RepoRow} Row */
+/** @typedef {CheckoutRow | PullRow | PullsOffRow | PullsNoneRow | BranchRow | NewRow | MoreRow | LayoutRow | FoldedRow | import("./repos.js").RepoRow | import("./repos.js").ProjectRow} Row */
 
 /**
  * @typedef {object} Section
- * @property {"spaces" | "pulls" | "branches" | "new" | "bases" | "layouts" | "machine"} id
+ * @property {"spaces" | "pulls" | "branches" | "new" | "bases" | "layouts" | "projects" | "machine"} id
  * @property {Row[]} rows
  * @property {boolean} reading  Its rows are still being read.
  * @property {number | null} limited  The section lists only this many newest; null when it lists them all.
@@ -645,6 +647,10 @@ export function primaryAction(row) {
       return { kind: "unfold", section: row.section };
     case "repo":
       return { kind: "switch", machine: row.machine, folder: row.folder };
+    case "project": {
+      const [space] = row.spaces ?? [];
+      return space === undefined ? { kind: "project", name: row.title } : { kind: "go", space: space.id };
+    }
     case "layout":
       return null;
   }
@@ -714,7 +720,9 @@ export function moveHighlight(view, move) {
  * @returns {boolean}  Whether the section is drawn with a header above its rows.
  */
 export function hasHeader(section) {
-  return section.id === "spaces" || section.id === "pulls" || section.id === "branches" || section.id === "machine";
+  return (
+    section.id === "spaces" || section.id === "pulls" || section.id === "branches" || section.id === "projects" || section.id === "machine"
+  );
 }
 
 /**

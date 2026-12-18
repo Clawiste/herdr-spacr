@@ -2,6 +2,7 @@ import { div } from "gpui-kit";
 import { TextView, h_flex, v_flex } from "gpui-base";
 import { age } from "../core/age.js";
 import { ACCOUNTS_ARGS, AUTH_ARGS } from "../core/github.js";
+import { unknownMachine } from "../core/live.js";
 import { layoutDrawing } from "./drawing.js";
 import { checkMark, homeWritten, reviewWord } from "./list.js";
 
@@ -172,6 +173,30 @@ export function previewPanel({ row, details, layout, agents, defaultBranch, mach
         label("Spaces"),
         ...(row.spaces.length === 0 ? [line("None open")] : row.spaces.map((name) => line(name))),
         ...(row.current ? [label("Home shows this repo.")] : []),
+      );
+      break;
+    }
+    case "project": {
+      const { spaces } = row;
+      const on = row.machine ?? "this computer";
+      const here = agents.filter((agent) => spaces?.some((space) => space.id === agent.space) === true);
+      const unread = row.reading
+        ? "Reading…"
+        : row.away
+          ? `Unknown while ${on} is away`
+          : `Couldn't read your home folder on ${on}; Enter tries again`;
+      content.push(
+        ...(row.description === null ? [] : [line(row.description)]),
+        line(row.folder),
+        line(row.unknown ? unknownMachine(on) : `On ${on}${row.away ? " · can't reach it now" : ""}`),
+        ...(row.unknown
+          ? []
+          : [
+              label("Spaces"),
+              ...(spaces === null ? [line(unread)] : spaces.length === 0 ? [line("None open")] : spaces.map((space) => line(space.name))),
+            ]),
+        ...(here.length === 0 ? [] : [label("Agents"), ...here.map((agent) => line(`${agent.name}: ${agent.status}`))]),
+        ...(spaces?.length === 0 && layout === null ? [label("Layout"), line(row.layout), line("Reading…")] : []),
       );
       break;
     }

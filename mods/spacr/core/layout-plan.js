@@ -66,6 +66,29 @@ export function spaceValues({ repo, source, branch, base, worktree, pull }) {
 }
 
 /**
+ * @param {string | null} machine
+ * @param {string} folder  The project's folder as a full path.
+ * @returns {import("./template.js").Values}  What a project's layout can use: its folder as the worktree, and its machine; a repo's values are empty.
+ */
+export function projectValues(machine, folder) {
+  return {
+    repo: "",
+    repo_path: "",
+    branch: "",
+    base: "",
+    worktree: folder,
+    source: "",
+    machine: machine ?? "",
+    "pr.number": "",
+    "pr.title": "",
+    "pr.url": "",
+    "pr.author": "",
+    "pr.head": "",
+    "pr.base": "",
+  };
+}
+
+/**
  * @param {string} text
  * @param {import("./template.js").Values} values
  */

@@ -1,16 +1,19 @@
 import { WORKTREES_ARGS, parseWorktrees } from "../core/git.js";
 import { signInAs } from "../core/github.js";
-import { panesOf, planLayout, spaceValues } from "../core/layout-plan.js";
-import { spaceShowing } from "../core/live.js";
+import { panesOf, planLayout, projectValues, spaceValues } from "../core/layout-plan.js";
+import { projectFolder, projectSpaces, spaceShowing, unknownMachine } from "../core/live.js";
 import { fail, ok } from "../core/result.js";
 import { pickLayout, ruleFacts } from "../core/rules.js";
 import { approve, approved, readConfig } from "./config.js";
-import { closeSpace, git, stepRunner, succeeded } from "./host.js";
+import { closeSpace, git, homeFolder, stepRunner, succeeded } from "./host.js";
 import { preparePull, readPull } from "./pulls.js";
 
 const FETCH_TIMEOUT_MS = 120_000;
 
 /** @typedef {"plan" | "prepare" | "pull" | "checkout" | "space" | "layout" | "show"} Step */
+
+/** @type {[Step, ...Step[]]}  The steps opening a project's space goes through, in order. */
+export const PROJECT_STEPS = ["plan", "space", "layout", "show"];
 
 /**
  * @typedef {object} CreateRequest
@@ -87,6 +90,46 @@ export function createSteps(source) {
     case "new":
       return ["plan", "checkout", "space", "layout", "show"];
   }
+}
+
+/**
+ * @param {import("./host.js").FlowHost} host
+ * @param {import("../core/layout-plan.js").LayoutPlan} layout
+ * @param {string[]} spaceArgs  What `space.new` is given besides its first tab's own arguments.
+ * @param {boolean} replaces  An earlier try's space is closed first.
+ * @returns {import("../core/result.js").Result<null, import("./host.js").Failure>}  Whether this Herdr has the app commands, and the
+ *   arguments, that making a space with the layout needs.
+ */
+function commandsFound(host, { tabs }, spaceArgs, replaces) {
+  const [firstTab, ...laterTabs] = tabs;
+  const panes = tabs.flatMap((tab) => panesOf(tab.pane));
+  /** @type {Record<string, string[]>} */
+  const needed = {
+    "space.new": [...Object.keys(tabArgs(firstTab, "tab")), ...spaceArgs],
+    "space.select": ["id"],
+    "pane.focus": ["pane"],
+  };
+  if (laterTabs.length > 0) {
+    needed["tab.new"] = ["space", "focus", ...laterTabs.flatMap((tab) => Object.keys(tabArgs(tab, "name")))];
+  }
+  if (panes.some((pane) => pane.splits.length > 0)) {
+    needed["pane.split"] = ["direction", "pane"];
+  }
+  if (panes.some((pane) => pane.name !== null)) {
+    needed["pane.rename"] = ["pane", "name"];
+  }
+  if (replaces) {
+    needed["space.close"] = ["id", "confirmed"];
+  }
+  const commands = host.commands();
+  for (const [name, args] of Object.entries(needed)) {
+    const known = commands.find((command) => command.name === name);
+    const missing = known === undefined ? null : args.find((arg) => !known.args.some((given) => given.name === arg));
+    if (known === undefined || missing !== undefined) {
+      return fail({ kind: "missing-command", name, arg: missing ?? null });
+    }
+  }
+  return ok(null);
 }
 
 /**
@@ -178,33 +221,9 @@ async function planCreate(host, engine, request) {
     return layout;
   }
 
-  const [firstTab, ...laterTabs] = layout.value.tabs;
-  const panes = layout.value.tabs.flatMap((tab) => panesOf(tab.pane));
-  /** @type {Record<string, string[]>} */
-  const needed = {
-    "space.new": [...Object.keys(tabArgs(firstTab, "tab")), "machine", "focus"],
-    "space.select": ["id"],
-    "pane.focus": ["pane"],
-  };
-  if (laterTabs.length > 0) {
-    needed["tab.new"] = ["space", "focus", ...laterTabs.flatMap((tab) => Object.keys(tabArgs(tab, "name")))];
-  }
-  if (panes.some((pane) => pane.splits.length > 0)) {
-    needed["pane.split"] = ["direction", "pane"];
-  }
-  if (panes.some((pane) => pane.name !== null)) {
-    needed["pane.rename"] = ["pane", "name"];
-  }
-  if (request.replace !== null) {
-    needed["space.close"] = ["id", "confirmed"];
-  }
-  const commands = host.commands();
-  for (const [name, args] of Object.entries(needed)) {
-    const known = commands.find((command) => command.name === name);
-    const missing = known === undefined ? null : args.find((arg) => !known.args.some((given) => given.name === arg));
-    if (known === undefined || missing !== undefined) {
-      return fail({ kind: "missing-command", name, arg: missing ?? null });
-    }
+  const commands = commandsFound(host, layout.value, ["machine", "focus"], request.replace !== null);
+  if (!commands.ok) {
+    return commands;
   }
 
   const fromRepo = named.origin === "repo";
@@ -268,6 +287,73 @@ export async function makeApproved(host, engine, plan, onStep, stopped, now) {
 }
 
 /**
+ * Opens a project's space, laid out as its layout says, and shows it: checks
+ * that its folder is there, then makes the space in it, named after the
+ * project. A space already made in the folder is shown as it is instead.
+ *
+ * @param {import("./host.js").FlowHost} host
+ * @param {import("../core/config.js").Project} project
+ * @param {string | null} replace  A space an earlier try made and left half laid out; it is closed first.
+ * @param {(step: Step, done: Step[]) => void} onStep  Told each step as it starts, and the ones that finished before it.
+ * @param {() => boolean} stopped  Asked before each step; true ends the work there.
+ * @returns {Promise<import("../core/result.js").Result<null, CreateFailure>>}
+ */
+export async function openProject(host, project, replace, onStep, stopped) {
+  const { machine } = project;
+  const run = stepRunner(onStep, stopped);
+  const planned = await run("plan", async () => {
+    if (machine !== null && !host.live().machines.some((each) => each.name === machine)) {
+      return fail({
+        kind: "setting",
+        problem: unknownMachine(machine),
+        fix: `connect it in Herdr, or change ${project.place}.machine in config.json`,
+      });
+    }
+    const home = await homeFolder(host, machine);
+    if (!home.ok) {
+      return home;
+    }
+    const folder = projectFolder(project.folder, home.value);
+    const args = ["-c", 'test -d "$1"', "sh", folder];
+    const tested = await host.exec("sh", args, { cwd: null, machine });
+    // Exit 1 is test's "not a folder"; a machine that cannot run it at all fails as the program.
+    if (tested.kind === "exited" && tested.code === 1) {
+      return fail({
+        kind: "setting",
+        problem: `${project.folder} is not a folder on ${machine ?? "this computer"}`,
+        fix: `make the folder, or change ${project.place}.folder in config.json, then try again`,
+      });
+    }
+    const there = succeeded({ program: "sh", args, machine }, tested);
+    if (!there.ok) {
+      return there;
+    }
+    const startsAgents = project.layout.layout.tabs.some((tab) => panesOf(tab.pane).some((pane) => pane.run.kind === "agent"));
+    const agents = startsAgents ? await host.agents(machine) : ok(new Map());
+    if (!agents.ok) {
+      return agents;
+    }
+    const layout = planLayout(project.layout, projectValues(machine, folder), machine, agents.value);
+    if (!layout.ok) {
+      return layout;
+    }
+    const commands = commandsFound(host, layout.value, ["name", "machine", "focus"], replace !== null);
+    return commands.ok ? ok({ home: home.value, layout: layout.value }) : commands;
+  });
+  if (!planned.ok) {
+    return fail({ ...planned.error, made: null });
+  }
+  const { home, layout } = planned.value;
+  return layOut(host, layout, run, {
+    machine,
+    name: project.name,
+    home,
+    replace,
+    existing: (live) => projectSpaces(live, project, home)?.[0],
+  });
+}
+
+/**
  * Makes the space a plan describes and shows it: fetches the branch when it
  * is only on a remote, sets up a pull request's branch, makes its checkout,
  * and lays the space out. The app has no "apply a layout" call and its
@@ -294,14 +380,12 @@ async function makeSpace(host, engine, plan, onStep, stopped) {
     stopped,
     ["plan"],
   );
-  /** @type {string | null} */
-  let made = replace;
   /**
    * @template T
    * @param {import("../core/result.js").Result<T, import("./host.js").StepFailure<Step>>} result
    * @returns {import("../core/result.js").Result<T, CreateFailure>}
    */
-  const withMade = (result) => (result.ok ? result : fail({ ...result.error, made }));
+  const withMade = (result) => (result.ok ? result : fail({ ...result.error, made: replace }));
 
   if (source.kind === "remote") {
     const { remote, account } = source;
@@ -353,6 +437,43 @@ async function makeSpace(host, engine, plan, onStep, stopped) {
       return withMade(placed);
     }
   }
+  const checkouts = [...repo.checkouts.map(({ path }) => path), placed.value.path];
+  return layOut(host, layout, run, {
+    machine: repo.machine,
+    name: null,
+    home: null,
+    replace,
+    existing: (live) => spaceShowing(live, repo.machine, checkouts, placed.value.path),
+  });
+}
+
+/**
+ * Makes a space laid out as planned and shows it. A space that already shows
+ * what it is for is shown as it is instead, unless it is the half-made space
+ * of an earlier try, which is closed and made again.
+ *
+ * @param {import("./host.js").FlowHost} host
+ * @param {import("../core/layout-plan.js").LayoutPlan} layout
+ * @param {ReturnType<typeof stepRunner<Step>>} run  Runs the steps from "space" on.
+ * @param {object} space
+ * @param {string | null} space.machine
+ * @param {string | null} space.name  null for the one the app gives it.
+ * @param {string | null} space.home  The home folder on the machine, which a space made there may give as its folder by giving none;
+ *   null when there is no need to know it.
+ * @param {string | null} space.replace  The half-made space of an earlier try.
+ * @param {(live: import("../core/live.js").Live) => import("../core/live.js").LiveSpace | undefined} space.existing  The space that
+ *   already shows what the space is for, if one does.
+ * @returns {Promise<import("../core/result.js").Result<null, CreateFailure>>}
+ */
+async function layOut(host, layout, run, { machine, name, home, replace, existing }) {
+  /** @type {string | null} */
+  let made = replace;
+  /**
+   * @template T
+   * @param {import("../core/result.js").Result<T, import("./host.js").StepFailure<Step>>} result
+   * @returns {import("../core/result.js").Result<T, CreateFailure>}
+   */
+  const withMade = (result) => (result.ok ? result : fail({ ...result.error, made }));
   /** @param {string} id */
   const select = (id) =>
     host.command("space.select", { id }, (now) => now.spaces.find((candidate) => candidate.id === id && candidate.active));
@@ -361,8 +482,7 @@ async function makeSpace(host, engine, plan, onStep, stopped) {
   if (!replaced) {
     made = null;
   }
-  const checkouts = [...repo.checkouts.map(({ path }) => path), placed.value.path];
-  const showing = replaced ? undefined : spaceShowing(host.live(), repo.machine, checkouts, placed.value.path);
+  const showing = replaced ? undefined : existing(host.live());
   if (showing !== undefined) {
     const went = await run("show", () => select(showing.id));
     return went.ok ? ok(null) : fail({ ...went.error, made });
@@ -377,11 +497,12 @@ async function makeSpace(host, engine, plan, onStep, stopped) {
       }
       made = null;
     }
-    return host.command("space.new", { ...tabArgs(firstTab, "tab"), machine: repo.machine ?? "", focus: false }, (now, before) => {
+    const args = { ...tabArgs(firstTab, "tab"), ...(name === null ? {} : { name }), machine: machine ?? "", focus: false };
+    return host.command("space.new", args, (now, before) => {
       const opened = now.spaces.find(
         (candidate) =>
-          candidate.machine === repo.machine &&
-          candidate.folder === firstTab.pane.folder &&
+          candidate.machine === machine &&
+          (candidate.folder === "" ? home : candidate.folder) === firstTab.pane.folder &&
           !before.spaces.some((known) => known.id === candidate.id),
       );
       const tab = opened?.tabs[0];

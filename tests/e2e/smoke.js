@@ -4,6 +4,7 @@ import { chmod, cp, mkdir, readFile, readdir, realpath, rm, symlink, writeFile }
 import { cpus, homedir, loadavg } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { approvalsText, fingerprint, parseApprovals } from "../../mods/spacr/core/approval.js";
+import { typedWord } from "../../mods/spacr/core/template.js";
 import { STAND_IN_GH, checkRun, writeGhAnswers } from "../support/gh.js";
 
 /*
@@ -105,6 +106,8 @@ const PR_APP = {
   GIT_CONFIG_SYSTEM: "/dev/null",
   GIT_CONFIG_NOSYSTEM: "1",
   GIT_ALLOW_PROTOCOL: "file",
+  // The window's home folder is no repo of its own; without this git finds the one ROOT may be in, such as this repo.
+  GIT_CEILING_DIRECTORIES: ROOT,
 };
 
 const LAYOUT = {
@@ -146,6 +149,7 @@ function repoFile(command) {
 /**
  * @typedef {object} Space
  * @property {string} id
+ * @property {string} name
  * @property {string} folder
  * @property {string | null} machine
  * @property {boolean} active
@@ -1114,6 +1118,78 @@ async function gallery(folder) {
 }
 
 /**
+ * A project in the window's home folder, in the window for pull requests.
+ * First, what Herdr itself does, which spacr's matching rests on: the folder
+ * a space made at home gives, and that it keeps it after a `cd`. The config
+ * this writes replaces the gallery's.
+ */
+async function projects() {
+  const before = (await spaces()).map((each) => each.id);
+  await app("do", "space.new", "--folder", PR_USER);
+  const probe = await space(`a space in ${PR_USER}`, (candidate) => !before.includes(candidate.id));
+  const [terminal] = probe.tabs.flatMap((tab) => tab.terminals.map((each) => each.terminal));
+  assert.ok(terminal !== undefined, "The space Herdr made at home has no terminal.");
+  await succeed(["hc", "send", terminal, `cd ${typedWord(join(PR_USER, "Demo"))}`], PR_APP);
+  const moved = await space(
+    "Herdr to name the space after the folder its terminal moved to",
+    (candidate) => candidate.id === probe.id && candidate.name === "Demo",
+  );
+  console.log(
+    `spacr end-to-end probe: space.new at home reports folder ${JSON.stringify(probe.folder)}; after cd, ${JSON.stringify(moved.folder)}.`,
+  );
+  assert.equal(probe.folder, PR_USER, "A space Herdr made in the home folder does not give that folder.");
+  assert.equal(moved.folder, PR_USER, "A space's folder followed its terminal.");
+  await app("do", "space.close", "--id", probe.id, "--confirmed", "true");
+  await until(`the space in ${PR_USER} to close`, async () => ((await spaces()).some((each) => each.id === probe.id) ? undefined : true));
+
+  // Opened from the repo page: one space, named after the project, in its folder, laid out with its layout.
+  await writeFile(
+    join(PR_HOME, "spacr/config.json"),
+    JSON.stringify({
+      version: 1,
+      fetch: { interval_minutes: 0 },
+      projects: [{ name: "Setup", folder: "~", layout: "setup" }],
+      layouts: { setup: { tabs: [{ name: "home", panes: [{ name: "shell" }, { name: "notes", split: "right" }] }] } },
+    }),
+  );
+  await openSpacr("pr-09-home-with-projects.png");
+  await send("repos", "first");
+  await app("shot", join(SHOTS, "pr-10-projects.png"));
+  await send("confirm");
+  const setup = await space("the project's space", (candidate) => candidate.name === "Setup" && candidate.active);
+  await closed();
+  assert.equal(setup.folder, PR_USER);
+  assert.deepEqual(
+    setup.tabs.map((tab) => [tab.name, tab.terminals.length]),
+    [["home", 2]],
+  );
+
+  // From inside it, which is in no repo: the repo page at once, with nothing asked of git about the home folder, and Enter
+  // goes back to the same space rather than making a second.
+  const count = (await spaces()).length;
+  const since = (await traced()).length;
+  await app("do", "mod.open", "--name", "spacr");
+  await until("the dialog to open", async () => {
+    /** @type {{ overlays: string[] }} */
+    const status = printed(await app("status"));
+    return status.overlays.includes("spacr") ? true : undefined;
+  });
+  await app("shot", join(SHOTS, "pr-11-from-project.png"));
+  await send("confirm");
+  await space("the project's space to be shown", (candidate) => candidate.id === setup.id && candidate.active);
+  await closed();
+  assert.equal((await spaces()).length, count, "Enter on the project made a second space.");
+  const events = (await traced()).slice(since);
+  const outside = events.filter(
+    (event) =>
+      event.event === "start" &&
+      (event.argv ?? []).join(" ").includes("worktree list") &&
+      !events.some((other) => other.sid === event.sid && other.event === "def_repo"),
+  );
+  assert.deepEqual(outside, [], "spacr asked git about the project's folder, which is in no repo.");
+}
+
+/**
  * Spaces from pull requests, on this computer: one from a branch of the repo
  * itself and one from a fork. The repo's remote is its address on GitHub, and
  * git finds GitHub's repos in HUB instead.
@@ -1361,6 +1437,7 @@ async function pullRequests() {
     await send("back");
     await closed();
     await gallery(folder);
+    await projects();
 
     const kept = await readdir(join(PR_HOME, "data"), { recursive: true, withFileTypes: true });
     for (const file of [GIT_TRACE, GH_CALLS, ...kept.flatMap((entry) => (entry.isFile() ? [join(entry.parentPath, entry.name)] : []))]) {

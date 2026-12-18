@@ -1,10 +1,10 @@
 import { View } from "gpui-kit";
 import { InputState, ScrollHandle } from "gpui-base";
-import { checking, nextCommand, settings, theme } from "herdr";
+import { checking, home, nextCommand, settings, theme } from "herdr";
 import { SECTION, commandForKey, commandNamed } from "./core/keys.js";
 import { spaceFolder } from "./core/live.js";
 import { CONFIG_FILE, approved, readConfig } from "./flows/config.js";
-import { createSpace, makeApproved } from "./flows/create.js";
+import { createSpace, makeApproved, openProject } from "./flows/create.js";
 import { gitEngine } from "./flows/git-engine.js";
 import { homeFolder } from "./flows/host.js";
 import { fetchRemotes, loadRepo, readChanges, readDetails } from "./flows/load.js";
@@ -96,6 +96,8 @@ export default class Spacr extends View {
         kind: "opened",
         saved: from === undefined ? null : this.host.saved(from.machine, spaceFolder(from, live.panes)),
         known: this.host.savedRepos(),
+        projects: this.host.savedProjects(),
+        home: home(),
       },
       cx,
     );
@@ -269,6 +271,31 @@ export default class Spacr extends View {
           });
           break;
         }
+        case "project": {
+          const work = { stopped: false };
+          this.work = work;
+          this.start(cx, async (host, taskCx) => {
+            const opened = await openProject(
+              host,
+              effect.project,
+              effect.replace,
+              (step, done) => {
+                if (!work.stopped) {
+                  this.dispatch({ kind: "step", step, done, layout: null, hooks: null }, taskCx);
+                }
+              },
+              () => work.stopped,
+            );
+            if (work.stopped) {
+              this.dispatch({ kind: "settled", error: opened.ok ? null : opened.error }, taskCx);
+            } else if (opened.ok) {
+              this.host.close();
+            } else {
+              this.dispatch({ kind: "create-failed", error: opened.error }, taskCx);
+            }
+          });
+          break;
+        }
         case "remove": {
           const work = { stopped: false };
           this.work = work;
@@ -311,6 +338,12 @@ export default class Spacr extends View {
             });
           }
           break;
+        case "machine-home":
+          this.start(cx, async (host, taskCx) => {
+            const found = await homeFolder(host, effect.machine);
+            this.dispatch({ kind: "machine-home", machine: effect.machine, folder: found.ok ? found.value : null }, taskCx);
+          });
+          break;
         case "settings":
           this.start(cx, async (host, taskCx) => {
             const { config, problems } = await readConfig(host, { machine: null, main: "" }, false);
@@ -331,7 +364,10 @@ export default class Spacr extends View {
           if (went.ok) {
             this.host.close();
           } else {
-            this.dispatch({ kind: "go-failed", failure: went.error }, cx);
+            this.dispatch(
+              { kind: "go-failed", failure: went.error, ...(effect.project === undefined ? {} : { project: effect.project }) },
+              cx,
+            );
           }
           break;
         }
@@ -346,6 +382,9 @@ export default class Spacr extends View {
           break;
         case "save":
           this.host.save(effect.snapshot);
+          break;
+        case "save-projects":
+          this.host.saveProjects(effect.projects);
           break;
         case "close":
           this.host.close();

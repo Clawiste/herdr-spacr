@@ -5,7 +5,16 @@ import { SCOPES } from "../core/github.js";
 import { SCOPE_NAMES, hasHeader } from "../core/home.js";
 import { chip, spinner } from "./buttons.js";
 
-const SECTION_TITLES = { spaces: "SPACES", pulls: "PULL REQUESTS", branches: "BRANCHES", new: "", bases: "", layouts: "", machine: "" };
+const SECTION_TITLES = {
+  spaces: "SPACES",
+  pulls: "PULL REQUESTS",
+  branches: "BRANCHES",
+  new: "",
+  bases: "",
+  layouts: "",
+  projects: "PROJECTS",
+  machine: "",
+};
 
 /** @typedef {"remove" | "options"} RowAction  What a row's hover icon does. */
 
@@ -83,7 +92,7 @@ const LANE_TITLES = {
  * @returns {import("gpui-kit").Element}  What leads the row and tells its kind apart.
  */
 function lead(row, palette) {
-  const open = (row.kind === "checkout" && row.space !== null) || (row.kind === "repo" && row.current);
+  const open = (row.kind === "checkout" && row.space !== null) || ((row.kind === "repo" || row.kind === "project") && row.current);
   const glyph = {
     checkout: open ? "●" : "○",
     pull: "",
@@ -95,6 +104,7 @@ function lead(row, palette) {
     layout: "",
     folded: "",
     repo: open ? "●" : "",
+    project: open ? "●" : "",
   }[row.kind];
   return div()
     .w(12)
@@ -122,6 +132,7 @@ function title(row, palette) {
     ...(row.kind === "branch" && row.remote !== null ? [tag("remote", palette)] : []),
     ...(row.kind === "layout" && row.unapproved ? [note("Needs approval", palette.ansi3)] : []),
     ...(row.kind === "layout" && row.picked ? [tag("Default", palette)] : []),
+    ...(row.kind === "project" && row.machine !== null ? [tag(row.machine, palette)] : []),
   ].map((each) => each.ml(6));
   const dim =
     row.kind === "more" ||
@@ -129,7 +140,7 @@ function title(row, palette) {
     row.kind === "pulls-none" ||
     row.kind === "folded" ||
     (row.kind === "new" && row.problem !== null) ||
-    (row.kind === "repo" && row.away);
+    ((row.kind === "repo" || row.kind === "project") && row.away);
   const numbered = row.kind === "pull" ? `#${String(row.pull.number)}`.length : 0;
   const plainColor = dim ? palette.dim : palette.foreground;
   if (row.positions.length === 0) {
@@ -311,6 +322,13 @@ function cells(row, { palette, narrow, compact, home, now }) {
       return narrow
         ? [cell(64, spaces, palette.dim)]
         : [cell(140, parent, palette.dim), cell(64, spaces, palette.dim), ...(compact ? [] : [cell(100, saved, palette.dim)])];
+    }
+    case "project": {
+      const count = row.spaces?.length ?? 0;
+      const spaces = count === 0 ? "" : count === 1 ? "1 space" : `${String(count)} spaces`;
+      return narrow
+        ? [cell(64, spaces, palette.dim)]
+        : [cell(140, row.folder, palette.dim), cell(64, spaces, palette.dim), ...(compact ? [] : [cell(100, "", palette.dim)])];
     }
     case "layout":
       return [cell(60, ORIGIN_NAMES[row.origin], palette.dim)];
@@ -536,7 +554,7 @@ export function filterList({
     ...section.rows.map((row) => {
       const highlighted = row.key === view.highlighted?.key;
       const shown = highlighted || row.key === hovered;
-      const pathUnder = narrow && highlighted && row.kind === "repo";
+      const pathUnder = narrow && highlighted && (row.kind === "repo" || row.kind === "project");
       const homeOnRow = row.kind === "repo" && home?.machine === row.machine ? home.folder : null;
       const inLanes = (row.kind === "checkout" || row.kind === "pull" || row.kind === "branch") && section.id !== "bases";
       const actions = actionsOf(row);

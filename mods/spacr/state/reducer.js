@@ -2,10 +2,10 @@ import { fetchAccount } from "../core/github.js";
 import { baseView, defaultScope, highlightedChild, homeView, layoutsView, moveHighlight, nameCheck, primaryAction } from "../core/home.js";
 import { DIALOG_ONLY } from "../core/keys.js";
 import { spaceValues } from "../core/layout-plan.js";
-import { spaceFolder, spacesShowing } from "../core/live.js";
+import { projectSpaces, spaceFolder, spacesShowing } from "../core/live.js";
 import { machineKey, reposView, unlistedSpaces } from "../core/repos.js";
 import { pickLayout, ruleFacts } from "../core/rules.js";
-import { createSteps } from "../flows/create.js";
+import { PROJECT_STEPS, createSteps } from "../flows/create.js";
 
 const NARROW_BELOW = 760;
 const MINUTE_MS = 60_000;
@@ -26,13 +26,14 @@ const MOVES = ["up", "down", "page_up", "page_down", "first", "last", "section_n
 
 /**
  * Where the list comes from: still being read, a repo, or nothing to show
- * (the reason is the notice). A repo drawn from what was saved last time has
- * no config yet: its rows can be gone to, and nothing can be made or removed
- * until git has answered.
+ * (the reason is the notice, if there is one to give). A repo drawn from
+ * what was saved last time has no config yet: its rows can be gone to, and
+ * nothing can be made or removed until git has answered.
  *
  * @typedef {{ status: "reading" }
  *   | { status: "ready", repo: import("../core/git.js").Repo, config: import("../core/config.js").Config | null, readAt: number } & Shown
- *   | { status: "none", notice: string }} Source
+ *   | { status: "none", notice: string | null }} Source
+ *   `notice` is null in a project's space, which the repo page shows highlighted instead.
  */
 
 /**
@@ -59,11 +60,13 @@ const MOVES = ["up", "down", "page_up", "page_down", "first", "last", "section_n
  * What "Try again" on the failure sheet does. A create keeps what was asked
  * for. A remove keeps the branch it deletes after the checkout, whether the
  * person confirmed losing that branch's unmerged commits, and whether the
- * checkout is already gone, which leaves only the branch to delete.
+ * checkout is already gone, which leaves only the branch to delete. A
+ * project's space is opened again from the config as it is then.
  *
  * @typedef {{ kind: "read" }
  *   | { kind: "create" } & Wanted
- *   | { kind: "remove", path: string, branch: { name: string, unmerged: boolean } | null, gone: boolean }} Again
+ *   | { kind: "remove", path: string, branch: { name: string, unmerged: boolean } | null, gone: boolean }
+ *   | { kind: "project", name: string }} Again
  */
 
 /**
@@ -191,6 +194,9 @@ const MOVES = ["up", "down", "page_up", "page_down", "first", "last", "section_n
  * @property {string | null} hovered  The key of the row under the pointer.
  * @property {{ folder: string, machine: string | null } | null} target  Where the repo the person switched to is read from, until git has said where it is; null for the repo of the space the dialog was opened from.
  * @property {import("../core/config.js").Config | null} settings  The config as it was last read, also outside a repo; null until then.
+ * @property {import("../core/snapshot.js").SavedProject[]} savedProjects  The projects as saved last time, which the repo page lists until the config is read.
+ * @property {Record<string, string | null>} homes  The person's home folder on this computer and on each machine a project is on, by the
+ *   machine's key; null while it is being asked. A machine it could not be read on is left out.
  * @property {import("../core/repos.js").KnownRepo[]} known  The repos with a saved list, the one read last first.
  * @property {Record<string, import("../core/repos.js").Scan>} scans  What was found under each machine's root folders, by the machine's name; empty for this computer.
  * @property {Record<string, Record<string, string | null>>} repoOf  By machine name, then by a space's folder that no saved list has: the main checkout of the repo it is in, null while that is being asked.
@@ -214,13 +220,14 @@ const MOVES = ["up", "down", "page_up", "page_down", "first", "last", "section_n
  */
 
 /**
- * @typedef {{ kind: "opened", saved: import("../core/snapshot.js").Snapshot | null, known: import("../core/repos.js").KnownRepo[] }
+ * @typedef {{ kind: "opened", saved: import("../core/snapshot.js").Snapshot | null, known: import("../core/repos.js").KnownRepo[], projects: import("../core/snapshot.js").SavedProject[], home: string }
  *   | { kind: "switched", folder: string, machine: string | null, saved: import("../core/snapshot.js").Snapshot | null }
  *   | { kind: "settings", config: import("../core/config.js").Config, problems: import("../core/config.js").ConfigProblem[] }
  *   | { kind: "scanned", machine: string | null, folders: string[] }
  *   | { kind: "scan-failed", machine: string | null, failure: import("../flows/host.js").Failure }
  *   | { kind: "rescan", machine: string | null }
  *   | { kind: "resolved", machine: string | null, folder: string, main: string }
+ *   | { kind: "machine-home", machine: string, folder: string | null }
  *   | { kind: "answer", generation: number, answer: Answer }
  *   | { kind: "fold", section: import("../core/home.js").Foldable }
  *   | { kind: "hovered", key: string, inside: boolean }
@@ -234,13 +241,15 @@ const MOVES = ["up", "down", "page_up", "page_down", "first", "last", "section_n
  *   | { kind: "banner-details" }
  *   | { kind: "banner-retry" }
  *   | { kind: "step", step: Step, done: Step[], layout: string | null, hooks: import("../core/worktrunk.js").Hook[] | null }
- *   | { kind: "go-failed", failure: import("../flows/host.js").Failure }
+ *   | { kind: "go-failed", failure: import("../flows/host.js").Failure, project?: string }
  *   | { kind: "create-failed", error: import("../flows/create.js").CreateFailure }
  *   | { kind: "removed" }
  *   | { kind: "remove-failed", error: import("../flows/remove.js").RemoveFailure }
  *   | { kind: "settled", error: import("../flows/create.js").CreateFailure | import("../flows/remove.js").RemoveFailure | null }
  *   | { kind: "resized", width: number, zoom: unknown }
  *   | { kind: "tick", visible: boolean }} Message
+ *   `opened`: `projects` as saved last time, `home` the person's home folder on this computer. `machine-home`: the person's home
+ *   folder on the machine; null when it could not be read. `go-failed`: `project` is the project whose space it was, when it was one.
  */
 
 /** @typedef {"filter" | "name" | "base" | "layout" | "repos" | "keys"} Field  One of the dialog's text fields. */
@@ -258,17 +267,20 @@ const MOVES = ["up", "down", "page_up", "page_down", "first", "last", "section_n
  *   | { kind: "checks", repo: import("../core/git.js").Repo, checkout: import("../core/git.js").Checkout, engine: EngineName }
  *   | { kind: "create", request: import("../flows/create.js").CreateRequest, engine: EngineName }
  *   | { kind: "approve", plan: import("../flows/create.js").CreatePlan, engine: EngineName }
+ *   | { kind: "project", project: import("../core/config.js").Project, replace: string | null }
  *   | { kind: "remove", request: import("../flows/remove.js").RemoveRequest, engine: EngineName }
  *   | { kind: "scan", machine: string | null, roots: string[], depth: number }
  *   | { kind: "resolve", machine: string | null, folders: string[] }
+ *   | { kind: "machine-home", machine: string }
  *   | { kind: "settings" }
  *   | { kind: "switch", folder: string, machine: string | null }
  *   | { kind: "stop" }
- *   | { kind: "go", space: string }
+ *   | { kind: "go", space: string, project?: string }
  *   | { kind: "reveal", child: number }
  *   | { kind: "fill", field: Field, text: string }
  *   | { kind: "focus", field: Field }
  *   | { kind: "save", snapshot: import("../core/snapshot.js").Snapshot }
+ *   | { kind: "save-projects", projects: import("../core/snapshot.js").SavedProject[] }
  *   | { kind: "close" }} Effect
  */
 
@@ -310,6 +322,8 @@ export const INITIAL_STATE = {
   hovered: null,
   target: null,
   settings: null,
+  savedProjects: [],
+  homes: {},
   known: [],
   scans: {},
   repoOf: {},
@@ -458,6 +472,16 @@ function saving(state) {
 }
 
 /**
+ * @param {State} before
+ * @param {State} after  With the config read again.
+ * @returns {Effect[]}  Saving the projects for the next open's first frame, when the config changed them.
+ */
+function savingProjects(before, after) {
+  const projects = projectsOf(after);
+  return JSON.stringify(projects) === JSON.stringify(projectsOf(before)) ? [] : [{ kind: "save-projects", projects }];
+}
+
+/**
  * @param {import("../core/home.js").Row} row
  * @returns {Pick<Wanted, "source" | "title" | "pull"> | null}  The space Enter would make on the row; null when it makes none.
  */
@@ -511,6 +535,52 @@ export function chooserFor(state) {
 
 /**
  * @param {State} state
+ * @returns {import("../core/snapshot.js").SavedProject[]}  The projects the repo page lists: the config's once it is read, else those saved last time.
+ */
+export function projectsOf({ settings, savedProjects }) {
+  return settings === null
+    ? savedProjects
+    : settings.projects.map(({ name, folder, machine, description, layout }) => ({
+        name,
+        folder,
+        machine,
+        description,
+        layout: layout.name,
+      }));
+}
+
+/**
+ * @param {State} state
+ * @param {import("../core/live.js").Live} live
+ * @returns {boolean}  Whether the space the person is in is one of the projects'.
+ */
+function inProject(state, live) {
+  return projectsOf(state).some(
+    (project) =>
+      projectSpaces(live, project, state.homes[machineKey(project.machine)] ?? null)?.some((space) => space.id === live.focused?.space) ===
+      true,
+  );
+}
+
+/**
+ * @param {State} state
+ * @param {import("../core/live.js").Live} live
+ * @param {string | null} machine  The project's.
+ * @returns {"finishing" | "reading" | "away" | null}  What keeps Enter from opening a project's space on the machine now: stopped work
+ *   still running, the config or the machine's home folder still being read, or the machine out of reach; null when nothing does.
+ */
+export function projectWaits(state, live, machine) {
+  if (state.abandoned) {
+    return "finishing";
+  }
+  if (state.settings === null || state.homes[machineKey(machine)] === null) {
+    return "reading";
+  }
+  return live.machines.some((each) => each.name === machine && each.away) ? "away" : null;
+}
+
+/**
+ * @param {State} state
  * @param {import("../core/live.js").Live} live
  * @returns {import("../core/home.js").HomeView}  The list on screen: the base picker's, the layout chooser's or the repo page's when one is up, else Home's.
  */
@@ -523,6 +593,8 @@ export function viewOf(state, live) {
       scans: state.scans,
       repoOf: state.repoOf,
       current: source.status === "ready" ? source.repo : null,
+      projects: projectsOf(state),
+      homes: state.homes,
       filter: page.filter,
       highlight: page.highlight,
     });
@@ -576,6 +648,16 @@ export function failureActions(state, live) {
   }
   if (again.kind === "read") {
     return { retry: true, open: null, undo: null, pick: false };
+  }
+  if (again.kind === "project") {
+    const project = state.settings?.projects.find((each) => each.name === again.name);
+    const [space] = project === undefined ? [] : (projectSpaces(live, project, state.homes[machineKey(project.machine)] ?? null) ?? []);
+    return {
+      retry: project !== undefined && projectWaits(state, live, project.machine) === null,
+      open: space?.id ?? null,
+      undo: null,
+      pick: false,
+    };
   }
   const retry = canChange(state);
   if (again.kind === "remove") {
@@ -688,10 +770,20 @@ function read(state, live, now) {
  * @param {import("../core/snapshot.js").Snapshot | null} saved  What was saved for the repo to show.
  * @param {import("../core/live.js").Live} live
  * @param {number} now
- * @returns {Outcome}  The saved list on screen when there is one, and the repo read again behind it.
+ * @returns {Outcome}  The saved list on screen when there is one, and the repo read again behind it. In a project's space outside git
+ *   with no saved list, the repo page, with nothing read but the config.
  */
 function opened(state, saved, live, now) {
   if (saved === null) {
+    const space = live.spaces.find((candidate) => candidate.id === live.focused?.space);
+    if (state.target === null && space?.branch === null && inProject(state, live)) {
+      const folder = state.homes[machineKey(null)] ?? null;
+      const home = folder === null ? state.home : { machine: null, folder };
+      const repos = openRepos({ ...state, source: { status: "none", notice: null }, home }, live);
+      /** @type {Effect[]} */
+      const settings = state.settings === null ? [{ kind: "settings" }] : [];
+      return { state: repos.state, effects: [...repos.effects, ...settings] };
+    }
     return read(state, live, now);
   }
   const { repo, readAt, fetchedAt, branchRows, pullRows, pullScope, pulls } = saved;
@@ -777,6 +869,45 @@ function wantedAgain({ source, title, pull, layout, repoFile, basePicked }) {
 
 /**
  * @param {State} state
+ * @param {import("../core/live.js").Live} live
+ * @param {string} name  The project's.
+ * @param {string | null} replace  The half-made space of an earlier try, which the work closes first.
+ * @param {number} now
+ * @returns {Outcome}  The project's space opened, unless something keeps that from starting now.
+ */
+function startProject(state, live, name, replace, now) {
+  const project = state.settings?.projects.find((each) => each.name === name);
+  const waits = projectWaits(state, live, project?.machine ?? null);
+  if (waits === "finishing") {
+    return { state: { ...state, note: STILL_FINISHING }, effects: [] };
+  }
+  if (project === undefined || waits !== null) {
+    return { state, effects: [] };
+  }
+  return {
+    state: {
+      ...state,
+      sheet: null,
+      page: null,
+      progress: {
+        title: `Opening a space for ${name}`,
+        steps: PROJECT_STEPS,
+        step: "plan",
+        done: [],
+        layout: project.layout.name,
+        hooks: [],
+        startedAt: now,
+        machine: project.machine,
+        asking: false,
+        again: { kind: "project", name },
+      },
+    },
+    effects: [{ kind: "project", project, replace }],
+  };
+}
+
+/**
+ * @param {State} state
  * @param {LayoutTarget} target
  * @returns {Outcome}  The layout chooser, for a space to make or for the new-branch sheet, over the sheet it was opened from, which Back returns to.
  */
@@ -816,11 +947,38 @@ function scanning(state) {
 /**
  * @param {State} state
  * @param {import("../core/live.js").Live} live
- * @returns {Outcome}  The repo page, with what it knows already, and behind it the machines' root folders searched and git asked which repo each space no saved list has is in.
+ * @returns {Outcome}  On the repo page, with the home folder asked for on each machine Herdr knows that a project is on, unless it is
+ *   known or being asked.
+ */
+function readingHomes(state, live) {
+  if (state.page?.kind !== "repos") {
+    return { state, effects: [] };
+  }
+  const due = [
+    ...new Set(
+      projectsOf(state).flatMap(({ machine }) =>
+        machine !== null && live.machines.some((each) => each.name === machine) && !(machineKey(machine) in state.homes) ? [machine] : [],
+      ),
+    ),
+  ];
+  return {
+    state: { ...state, homes: { ...state.homes, ...Object.fromEntries(due.map((machine) => [machineKey(machine), null])) } },
+    effects: due.map((machine) => ({ kind: "machine-home", machine })),
+  };
+}
+
+/**
+ * @param {State} state
+ * @param {import("../core/live.js").Live} live
+ * @returns {Outcome}  The repo page, with what it knows already, and behind it the machines' root folders searched, git asked which repo
+ *   each space no saved list has is in, and the home folders the projects need asked for.
  */
 function openRepos(state, live) {
-  const opened = scanning({ ...state, page: { kind: "repos", filter: "", highlight: null }, sheet: null });
-  const unknown = unlistedSpaces(live, state.known).filter(({ machine, folder }) => !(folder in (state.repoOf[machineKey(machine)] ?? {})));
+  const scanned = scanning({ ...state, page: { kind: "repos", filter: "", highlight: null }, sheet: null });
+  const opened = readingHomes(scanned.state, live);
+  const unknown = unlistedSpaces(live, state.known, projectsOf(state), state.homes).filter(
+    ({ machine, folder }) => !(folder in (state.repoOf[machineKey(machine)] ?? {})),
+  );
   /** @type {Record<string, Record<string, string | null>>} */
   const repoOf = { ...opened.state.repoOf };
   /** @type {Map<string | null, string[]>} */
@@ -835,6 +993,7 @@ function openRepos(state, live) {
     effects: [
       { kind: "fill", field: "repos", text: "" },
       { kind: "focus", field: "repos" },
+      ...scanned.effects,
       ...opened.effects,
       ...[...asked].map(([machine, folders]) => /** @type {Effect} */ ({ kind: "resolve", machine, folders })),
     ],
@@ -968,6 +1127,7 @@ function confirmRow(state, live, now) {
     case "unfold":
       return folding(state, live, action.section);
     case "switch":
+    case "project":
       return { state, effects: [] };
     case "scope":
       return { state: { ...state, scope: action.scope, kept: NOTHING_KEPT, highlight: null }, effects: [] };
@@ -1050,10 +1210,11 @@ export function fieldOf(page) {
  * @param {State} state
  * @param {import("../core/keys.js").Command} command
  * @param {import("../core/live.js").Live} live
- * @returns {Outcome}  What a command other than a move does on the repo page: Enter shows the repo on Home, Escape goes back to Home, or
- *   closes when there is none, and Refresh reads the config again and searches the roots again.
+ * @param {number} now
+ * @returns {Outcome}  What a command other than a move does on the repo page: Enter shows the repo on Home, or goes to a project's
+ *   space or opens it, Escape goes back to Home, or closes when there is none, and Refresh reads the config again and searches the roots again.
  */
-function reposCommand(state, command, live) {
+function reposCommand(state, command, live, now) {
   if (command === "back" || command === "repos") {
     if (state.source.status === "none") {
       return command === "back" ? { state, effects: [{ kind: "close" }] } : { state, effects: [] };
@@ -1061,7 +1222,14 @@ function reposCommand(state, command, live) {
     return { state: { ...state, page: null }, effects: [{ kind: "focus", field: "filter" }] };
   }
   if (command === "confirm") {
-    const action = primaryAction(viewOf(state, live).highlighted);
+    const row = viewOf(state, live).highlighted;
+    const action = primaryAction(row);
+    if (action?.kind === "go" && row?.kind === "project") {
+      return { state, effects: [{ kind: "go", space: action.space, project: row.title }] };
+    }
+    if (action?.kind === "project") {
+      return startProject(state, live, action.name, null, now);
+    }
     if (action?.kind !== "switch") {
       return { state, effects: [] };
     }
@@ -1097,23 +1265,21 @@ function runCommand(state, command, live, now) {
     if (command !== "confirm" || !progress.asking) {
       return { state, effects: [] };
     }
-    const stopped = read(
-      {
-        ...state,
-        progress: null,
-        abandoned: true,
-        sheet: {
-          kind: "failure",
-          step: progress.step,
-          done: progress.done,
-          failure: { kind: "stopped" },
-          again: leftOf(progress.again, progress.step),
-          made: null,
-        },
+    /** @type {State} */
+    const left = {
+      ...state,
+      progress: null,
+      abandoned: true,
+      sheet: {
+        kind: "failure",
+        step: progress.step,
+        done: progress.done,
+        failure: { kind: "stopped" },
+        again: leftOf(progress.again, progress.step),
+        made: null,
       },
-      live,
-      now,
-    );
+    };
+    const stopped = progress.again.kind === "project" ? { state: left, effects: [] } : read(left, live, now);
     return { state: stopped.state, effects: [{ kind: "stop" }, ...stopped.effects] };
   }
   if (sheet?.kind === "keys") {
@@ -1145,7 +1311,7 @@ function runCommand(state, command, live, now) {
     return { state: moved, effects: [{ kind: "reveal", child: highlightedChild(viewOf(moved, live)) }] };
   }
   if (page?.kind === "repos") {
-    return reposCommand(state, command, live);
+    return reposCommand(state, command, live, now);
   }
   if (page !== null) {
     /** @type {Effect[]} */
@@ -1237,6 +1403,8 @@ function runCommand(state, command, live, now) {
             return read({ ...state, sheet: null }, live, now);
           case "create":
             return startCreate(state, wantedAgain(sheet.again), sheet.made, now);
+          case "project":
+            return startProject(state, live, sheet.again.name, sheet.made, now);
           case "remove": {
             const { path, branch, gone } = sheet.again;
             if (!gone || branch === null || !canChange(state)) {
@@ -1278,12 +1446,26 @@ function runCommand(state, command, live, now) {
         }
       }
       if (command === "open_as_is" && actions.open !== null) {
-        return { state, effects: [{ kind: "go", space: actions.open }] };
+        const project = sheet.again?.kind === "project" ? { project: sheet.again.name } : {};
+        return { state, effects: [{ kind: "go", space: actions.open, ...project }] };
       }
       if (command === "undo" && actions.undo !== null) {
         return askRemove(state, live, actions.undo);
       }
-      return command === "back" || command === "confirm" ? closed : { state, effects: [] };
+      if (command !== "back" && command !== "confirm") {
+        return { state, effects: [] };
+      }
+      if (sheet.again?.kind !== "project") {
+        return closed;
+      }
+      const { name } = sheet.again;
+      const repos = openRepos(state, live);
+      const project = viewOf(repos.state, live)
+        .sections.flatMap((section) => section.rows)
+        .find((row) => row.kind === "project" && row.title === name);
+      /** @type {State} */
+      const back = { ...repos.state, page: { kind: "repos", filter: "", highlight: project?.key ?? null } };
+      return { state: back, effects: [...repos.effects, { kind: "reveal", child: highlightedChild(viewOf(back, live)) }] };
     }
     case "new-branch": {
       if (command === "back") {
@@ -1444,7 +1626,12 @@ function failed(state, step, done, failure, again, made) {
 function apply(state, message, live, now) {
   switch (message.kind) {
     case "opened":
-      return opened({ ...state, known: message.known }, message.saved, live, now);
+      return opened(
+        { ...state, known: message.known, savedProjects: message.projects, homes: { [machineKey(null)]: message.home } },
+        message.saved,
+        live,
+        now,
+      );
     case "switched": {
       const switched = opened(
         {
@@ -1454,6 +1641,8 @@ function apply(state, message, live, now) {
           folded: state.folded,
           abandoned: state.abandoned,
           settings: state.settings,
+          savedProjects: state.savedProjects,
+          homes: state.homes,
           known: state.known,
           scans: state.scans,
           repoOf: state.repoOf,
@@ -1469,12 +1658,15 @@ function apply(state, message, live, now) {
         effects: [{ kind: "fill", field: "filter", text: "" }, { kind: "focus", field: "filter" }, ...switched.effects],
       };
     }
-    case "settings":
-      return scanning({
+    case "settings": {
+      const scanned = scanning({
         ...state,
         settings: message.config,
         problems: [...message.problems, ...state.problems.filter((problem) => problem.file === "repo")],
       });
+      const homes = readingHomes(scanned.state, live);
+      return { state: homes.state, effects: [...scanned.effects, ...homes.effects, ...savingProjects(state, homes.state)] };
+    }
     case "scanned":
       return {
         state: { ...state, scans: { ...state.scans, [machineKey(message.machine)]: { status: "read", folders: message.folders } } },
@@ -1492,6 +1684,14 @@ function apply(state, message, live, now) {
         effects: [],
       };
     }
+    case "machine-home": {
+      const key = machineKey(message.machine);
+      const homes = Object.fromEntries(Object.entries(state.homes).filter(([machine]) => machine !== key));
+      return {
+        state: { ...state, homes: message.folder === null ? homes : { ...homes, [key]: message.folder } },
+        effects: [],
+      };
+    }
     case "answer":
       return message.generation === state.generation ? apply(state, message.answer, live, now) : { state, effects: [] };
     case "rescan": {
@@ -1503,18 +1703,22 @@ function apply(state, message, live, now) {
     case "read": {
       const { repo, config, problems, repoFile } = message;
       if (repo === null) {
-        return openRepos(
+        const outside = { ...state, settings: config };
+        const repos = openRepos(
           {
-            ...state,
-            source: { status: "none", notice: `${message.folder} is not in a git repository.` },
+            ...outside,
+            source: {
+              status: "none",
+              notice: state.target === null && inProject(outside, live) ? null : `${message.folder} is not in a git repository.`,
+            },
             target: null,
-            settings: config,
             problems,
             reading: null,
             held: [],
           },
           live,
         );
+        return { state: repos.state, effects: [...repos.effects, ...savingProjects(state, repos.state)] };
       }
       const { branchRows, pullRows, pullScope } = config;
       const { sheet } = state;
@@ -1550,13 +1754,15 @@ function apply(state, message, live, now) {
       const effects = [
         { kind: "changes", repo, paths: repo.checkouts.filter((checkout) => !checkout.missing).map((checkout) => checkout.path) },
         ...saving(ready),
+        ...savingProjects(state, ready),
       ];
       if (due) {
         effects.push({ kind: "fetch", repo, account });
       }
       const scans = scanning(pulls.state);
+      const homes = readingHomes(scans.state, live);
       /** @type {Outcome} */
-      const first = { state: scans.state, effects: [...effects, ...pulls.effects, ...scans.effects] };
+      const first = { state: homes.state, effects: [...effects, ...pulls.effects, ...scans.effects, ...homes.effects] };
       return sheet === null
         ? state.held.reduce((soFar, command) => {
             // A key pressed before the rows were on screen may move and may go to a space, and nothing more.
@@ -1786,12 +1992,30 @@ function apply(state, message, live, now) {
               },
         effects: [],
       };
-    case "go-failed":
+    case "go-failed": {
+      if (message.project !== undefined) {
+        /** @type {Sheet} */
+        const sheet = {
+          kind: "failure",
+          step: "show",
+          done: [],
+          failure: message.failure,
+          again: { kind: "project", name: message.project },
+          made: null,
+        };
+        return { state: { ...state, page: null, sheet }, effects: [] };
+      }
       return read(failed(state, "show", [], message.failure, null, null), live, now);
+    }
     case "create-failed":
     case "remove-failed": {
       const { step: stoppedAt, done, failure } = message.error;
       const again = state.progress === null ? null : leftOf(state.progress.again, stoppedAt);
+      if (again?.kind === "project" && message.kind === "create-failed") {
+        /** @type {Sheet} */
+        const sheet = { kind: "failure", step: stoppedAt, done, failure, again, made: message.error.made };
+        return { state: { ...state, progress: null, sheet }, effects: [] };
+      }
       const made = message.kind === "create-failed" ? message.error.made : null;
       const left =
         message.kind === "remove-failed" && message.error.done.includes("remove") ? withoutRemoved(state, state.progress?.again) : state;
@@ -1831,11 +2055,11 @@ function apply(state, message, live, now) {
       const removedAnyway = error === null || error.done.some((step) => step === "remove");
       /** @type {State} */
       const settled = { ...withoutRemoved(state, removedAnyway ? stopped?.again : null), abandoned: false, sheet };
-      if (stopped?.again?.kind === "create" && error === null) {
+      if ((stopped?.again?.kind === "create" || stopped?.again?.kind === "project") && error === null) {
         return { state: settled, effects: [{ kind: "close" }] };
       }
       // The list read when the person stopped may be from before the step ended.
-      return settled.progress === null ? read(settled, live, now) : { state: settled, effects: [] };
+      return settled.progress === null && stopped?.again?.kind !== "project" ? read(settled, live, now) : { state: settled, effects: [] };
     }
     case "home":
       return { state: { ...state, home: message.home }, effects: [] };
@@ -1875,6 +2099,7 @@ export function detailsKey(row) {
     case "layout":
     case "folded":
     case "repo":
+    case "project":
       return row.key;
   }
 }
@@ -1923,6 +2148,7 @@ function detailsWanted(state, live, now) {
     case "layout":
     case "folded":
     case "repo":
+    case "project":
       return null;
   }
 }

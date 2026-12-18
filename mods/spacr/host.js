@@ -19,7 +19,16 @@ import {
   writeTextFile,
 } from "herdr";
 import { fail, ok } from "./core/result.js";
-import { INDEX_KEY, parseSnapshot, savedKey, savedRepos, storedSnapshot } from "./core/snapshot.js";
+import {
+  INDEX_KEY,
+  PROJECTS_KEY,
+  parseProjects,
+  parseSnapshot,
+  savedKey,
+  savedRepos,
+  storedProjects,
+  storedSnapshot,
+} from "./core/snapshot.js";
 
 const EXEC_TIMEOUT_MS = 30_000;
 const COMMAND_DEADLINE_SECONDS = 10;
@@ -94,6 +103,29 @@ export class Host {
       return savedRepos(localStorage.getItem(INDEX_KEY));
     } catch {
       return [];
+    }
+  }
+
+  /** @returns {import("./core/snapshot.js").SavedProject[]}  The projects as the config listed them when it was last read. Reads memory only. */
+  savedProjects() {
+    try {
+      return parseProjects(localStorage.getItem(PROJECTS_KEY));
+    } catch {
+      return [];
+    }
+  }
+
+  /** @param {import("./core/snapshot.js").SavedProject[]} projects */
+  saveProjects(projects) {
+    try {
+      const text = storedProjects(projects);
+      if (text === null) {
+        localStorage.removeItem(PROJECTS_KEY);
+      } else {
+        localStorage.setItem(PROJECTS_KEY, text);
+      }
+    } catch {
+      // Like the snapshot, a cache: without it the repo page lists the projects once the config is read.
     }
   }
 
