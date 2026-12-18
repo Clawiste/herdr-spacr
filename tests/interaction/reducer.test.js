@@ -1479,28 +1479,178 @@ describe("pull requests", () => {
     expect(send({ ...asKim, pullsReading: true }, { kind: "pulls-failed", failure: asItWould }).state.accountDropped).toBe(false);
   });
 
-  test("a background fetch that failed is tried once more when the pull requests bring an account it did not sign in as", () => {
+  describe("a background fetch that failed signed in as git would", () => {
+    /** @type {import("../../mods/spacr/core/github.js").GitHubRepo} */
+    const HTTPS = { ...GITHUB, ssh: false, remotes: { origin: "https://github.com/acme/app.git" } };
+    const HTTPS_REPO = { ...GITHUB_REPO, github: HTTPS };
+    /** Opened with nothing saved: the first fetch and the first read of the pull requests are both under way. */
+    const COLD = {
+      ...ON_GITHUB,
+      source: { ...ON_GITHUB.source, repo: HTTPS_REPO },
+      pulls: null,
+      pullsAt: NOW,
+      pullsReading: true,
+      scope: null,
+      fetching: true,
+    };
     /** @type {import("../../mods/spacr/flows/host.js").Failure} */
-    const failure = {
+    const FAILURE = {
       kind: "program",
       invocation: { program: "git", args: ["fetch", "--all", "--prune"], machine: null },
-      outcome: { kind: "exited", code: 128, stdout: "", stderr: "fatal: Authentication failed\n" },
+      outcome: {
+        kind: "exited",
+        code: 128,
+        stdout: "",
+        stderr: "remote: Repository not found.\nfatal: repository 'https://github.com/acme/app.git/' not found\n",
+      },
     };
-    const failed = send({ ...ON_GITHUB, fetching: true, pullsReading: true }, { kind: "fetch-failed", failure });
-    expect(failed.state).toMatchObject({ fetching: false, fetchedAs: null, banner: { kind: "background", step: "fetch" } });
-    expect(send(failed.state, { kind: "pulls", pulls: READ }).effects.some((effect) => effect.kind === "fetch")).toBe(false);
-    const answered = send(failed.state, { kind: "pulls", pulls: { ...READ, account: "kim" } });
-    expect(answered.state).toMatchObject({ fetching: true, fetchedAs: "kim" });
-    expect(answered.effects.at(-1)).toEqual({ kind: "fetch", repo: GITHUB_REPO, account: "kim" });
-    const asKim = { ...failure, invocation: { ...failure.invocation, account: "kim" } };
-    const again = send(answered.state, { kind: "fetch-failed", failure: asKim });
-    expect(again.state).toMatchObject({ fetching: false, accountDropped: false, banner: { kind: "background", step: "fetch" } });
-    expect(again.effects.some((effect) => effect.kind === "fetch")).toBe(false);
-    expect(send(again.state, { kind: "pulls", pulls: { ...READ, account: "kim" } }).effects.some((effect) => effect.kind === "fetch")).toBe(
-      false,
+    /** @type {import("../../mods/spacr/flows/host.js").Failure} */
+    const AS_KIM = { ...FAILURE, invocation: { ...FAILURE.invocation, account: "kim" } };
+    /** @type {import("../../mods/spacr/core/github.js").PullsRead} */
+    const KIM = { ...READ, account: "kim" };
+    const HELD = send(COLD, { kind: "fetch-failed", failure: FAILURE }).state;
+
+    /** @param {import("../../mods/spacr/state/reducer.js").Effect[]} effects */
+    function fetches(effects) {
+      return effects.filter((effect) => effect.kind === "fetch");
+    }
+
+    test("is kept off the banner while the pull requests are read, and is fetched again as the account they bring", () => {
+      expect(HELD).toMatchObject({ fetching: false, fetchedAs: null, banner: null });
+      expect(send(HELD, { kind: "banner-details" }).state.sheet).toBeNull();
+      const answered = send(HELD, { kind: "pulls", pulls: KIM });
+      expect(answered.state).toMatchObject({ fetching: true, fetchedAs: "kim", banner: null });
+      expect(answered.effects.at(-1)).toEqual({ kind: "fetch", repo: HTTPS_REPO, account: "kim" });
+      expect(send(answered.state, { kind: "fetched" }).state).toMatchObject({ banner: null, sheet: null });
+    });
+
+    test("read first, the pull requests' account fetches again as soon as the failure comes, which is never shown", () => {
+      const answered = send(COLD, { kind: "pulls", pulls: KIM });
+      expect(fetches(answered.effects)).toEqual([]);
+      const failed = send(answered.state, { kind: "fetch-failed", failure: FAILURE });
+      expect(failed.state).toMatchObject({ fetching: true, fetchedAs: "kim", banner: null });
+      expect(fetches(failed.effects)).toEqual([{ kind: "fetch", repo: HTTPS_REPO, account: "kim" }]);
+    });
+
+    test("fetched again and failing again, it is that failure, as the account, that is shown, and it is not tried a third time", () => {
+      const again = send(send(HELD, { kind: "pulls", pulls: KIM }).state, { kind: "fetch-failed", failure: AS_KIM });
+      expect(again.state).toMatchObject({
+        fetching: false,
+        accountDropped: false,
+        banner: { kind: "background", step: "fetch", failure: AS_KIM },
+      });
+      expect(fetches(again.effects)).toEqual([]);
+      expect(fetches(send(again.state, { kind: "pulls", pulls: KIM }).effects)).toEqual([]);
+    });
+
+    test("pull requests that bring no account it can sign in as end the wait: the failure is shown", () => {
+      /** @type {import("../../mods/spacr/core/github.js").PullsRead[]} */
+      const answers = [READ, { ...KIM, via: "nas" }, { status: "off", off: { reason: "signed-out", machine: null, code: 1 } }];
+      for (const pulls of answers) {
+        const answered = send(HELD, { kind: "pulls", pulls });
+        expect(answered.state.banner).toEqual({ kind: "background", step: "fetch", failure: FAILURE });
+        expect(fetches(answered.effects)).toEqual([]);
+      }
+    });
+
+    test("pull requests that fail end the wait too, and their own failure takes the banner, the later of the two", () => {
+      /** @type {import("../../mods/spacr/flows/host.js").Failure} */
+      const failure = {
+        kind: "program",
+        invocation: { program: "gh", args: ["auth", "status"], machine: null },
+        outcome: { kind: "exited", code: 1, stdout: "", stderr: "error connecting to api.github.com\n" },
+      };
+      const failed = send(HELD, { kind: "pulls-failed", failure });
+      expect(failed.state.banner).toEqual({ kind: "background", step: "pulls", failure });
+      expect(fetches(failed.effects)).toEqual([]);
+      const later = send({ ...failed.state, pullsReading: true }, { kind: "pulls", pulls: KIM });
+      expect(later.state.banner).toBeNull();
+      expect(fetches(later.effects)).toEqual([]);
+    });
+
+    test.each([
+      ["a remote written as ssh", { ...COLD, source: ON_GITHUB.source }, FAILURE, false],
+      ["no remote on GitHub", { ...HOME, fetching: true }, FAILURE, false],
+      ["the fetch made as an account", { ...COLD, fetchedAs: "kim" }, AS_KIM, false],
+      ["the pull requests read already, with no account", { ...COLD, pulls: { ...READ, readAt: NOW }, pullsReading: false }, FAILURE, true],
+      ["gh on another machine than the repo", { ...COLD, pulls: { ...KIM, via: "nas", readAt: NOW }, pullsReading: false }, FAILURE, true],
+    ])(
+      "with %s, it is shown at once, and a later read's account fetches again only when that signs in differently",
+      (_what, state, failure, again) => {
+        const failed = send(state, { kind: "fetch-failed", failure });
+        expect(failed.state.banner).toEqual({ kind: "background", step: "fetch", failure });
+        const later = fetches(send(failed.state, { kind: "pulls", pulls: KIM }).effects);
+        expect(later).toEqual(again ? [{ kind: "fetch", repo: HTTPS_REPO, account: "kim" }] : []);
+      },
     );
-    const elsewhere = { ...READ, via: "nas", account: "kim" };
-    expect(send(failed.state, { kind: "pulls", pulls: elsewhere }).effects.some((effect) => effect.kind === "fetch")).toBe(false);
+
+    test("work under way when the account comes: it is fetched again once the work has ended, and nothing is shown meanwhile", () => {
+      const working = after(on(HELD, "branch:fix/login"), "confirm").state;
+      expect(working.progress).not.toBeNull();
+      const answered = send(working, { kind: "pulls", pulls: KIM });
+      expect(answered.state).toMatchObject({ fetching: false, banner: null });
+      expect(fetches(answered.effects)).toEqual([]);
+      expect(fetches(send(answered.state, { kind: "tick", visible: true }).effects)).toEqual([]);
+      /** @type {import("../../mods/spacr/flows/host.js").Failure} */
+      const failure = { kind: "stopped" };
+      const ended = send(answered.state, { kind: "create-failed", error: { step: "checkout", done: ["plan"], failure, made: null } });
+      expect(ended.state).toMatchObject({ progress: null, banner: null });
+      const ticked = send(ended.state, { kind: "tick", visible: true });
+      expect(ticked.state).toMatchObject({ fetching: true, fetchedAs: "kim", banner: null });
+      expect(fetches(ticked.effects)).toEqual([{ kind: "fetch", repo: HTTPS_REPO, account: "kim" }]);
+    });
+
+    test("a fetch that works, or a switch to another repo, drops it", () => {
+      const refreshed = after(HELD, "refresh");
+      expect(fetches(refreshed.effects)).toEqual([{ kind: "fetch", repo: HTTPS_REPO, account: null }]);
+      const fetched = send(refreshed.state, { kind: "fetched" }).state;
+      expect(send(fetched, { kind: "pulls", pulls: READ }).state.banner).toBeNull();
+      const switched = send(HELD, { kind: "switched", folder: "/srv/api", machine: null, saved: null }).state;
+      expect(switched).toMatchObject({ fetchFailure: null, banner: null });
+    });
+
+    test("a banner put up while it is kept stays when the wait ends, and it is dropped", () => {
+      const NAS_REPO = { ...HTTPS_REPO, machine: "nas" };
+      const held = send({ ...COLD, source: { ...COLD.source, repo: NAS_REPO } }, { kind: "fetch-failed", failure: FAILURE }).state;
+      /** @type {import("../../mods/spacr/flows/host.js").Failure} */
+      const away = {
+        kind: "program",
+        invocation: { program: "git", args: ["status"], machine: "nas" },
+        outcome: { kind: "not-run", reason: "machine-unreachable", why: "no route" },
+      };
+      const unreachable = send(send(held, { kind: "background-failed", failure: away }).state, { kind: "pulls", pulls: READ }).state;
+      expect(unreachable).toMatchObject({ fetchFailure: null, banner: { kind: "machine", machine: "nas" } });
+      /** @type {import("../../mods/spacr/flows/host.js").Failure} */
+      const unread = {
+        kind: "program",
+        invocation: { program: "git", args: ["status"], machine: null },
+        outcome: { kind: "exited", code: 128, stdout: "", stderr: "fatal: unable to read tree\n" },
+      };
+      const read = send(send(HELD, { kind: "background-failed", failure: unread }).state, { kind: "pulls", pulls: READ }).state;
+      expect(read).toMatchObject({ fetchFailure: null, banner: { kind: "background", step: "read", failure: unread } });
+    });
+
+    test("Details open on a banner that the fetch made again clears or replaces close with it", () => {
+      /** @type {import("../../mods/spacr/flows/host.js").Failure} */
+      const unread = {
+        kind: "program",
+        invocation: { program: "git", args: ["status"], machine: null },
+        outcome: { kind: "exited", code: 128, stdout: "", stderr: "fatal: unable to read tree\n" },
+      };
+      const details = send(send(HELD, { kind: "background-failed", failure: unread }).state, { kind: "banner-details" }).state;
+      expect(details.sheet).toMatchObject({ kind: "failure", step: "read", failure: unread });
+      const answered = send(details, { kind: "pulls", pulls: KIM }).state;
+      expect(answered.sheet).toMatchObject({ kind: "failure", failure: unread });
+      expect(send(answered, { kind: "fetched" }).state).toMatchObject({ banner: null, sheet: null });
+      expect(send(answered, { kind: "fetch-failed", failure: AS_KIM }).state).toMatchObject({
+        banner: { kind: "background", step: "fetch", failure: AS_KIM },
+        sheet: null,
+      });
+      const shown = send({ ...COLD, source: ON_GITHUB.source }, { kind: "fetch-failed", failure: FAILURE }).state;
+      const open = send(shown, { kind: "banner-details" }).state;
+      expect(open.sheet).toMatchObject({ kind: "failure", step: "fetch", failure: FAILURE });
+      expect(send({ ...open, fetching: true }, { kind: "fetched" }).state).toMatchObject({ banner: null, sheet: null });
+    });
   });
 });
 

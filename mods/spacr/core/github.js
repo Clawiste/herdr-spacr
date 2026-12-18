@@ -148,7 +148,15 @@ export function parseGitHubUrl(url) {
  */
 export function signInAs(account, remotes, remote) {
   const address = new Map(Object.entries(remotes)).get(remote) ?? remote;
-  return WITH_SCHEME.exec(address)?.[1]?.toLowerCase() === "https" ? account : null;
+  return isGitHubHttps(address) ? account : null;
+}
+
+/**
+ * @param {string} address  A remote's address, as written in the config.
+ * @returns {boolean}  Whether it is an https address on github.com, which git signs in to as the chosen account.
+ */
+export function isGitHubHttps(address) {
+  return WITH_SCHEME.exec(address)?.[1]?.toLowerCase() === "https";
 }
 
 /**

@@ -52,6 +52,7 @@
     "backquotes",
     "tokenless",
     "elif",
-    "NOSYSTEM"
+    "NOSYSTEM",
+    "ASKPASS"
   ]
 }

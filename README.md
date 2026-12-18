@@ -552,8 +552,10 @@ Refresh (`cmd-shift-r`) chooses again. gh's active account only breaks a tie tha
 `gh auth switch` and a refresh change the pick only then; in this release nothing else changes it. Downloads for the repo over
 https from github.com sign in as the same account: for that one command spacr lets git ask only `gh`, which hands over the
 account's key inside it. Nothing is stored, and your git settings, keychain and gh's active account are untouched. ssh remotes
-and other hosts sign in as before. Choosing an account needs gh 2.81 or later; an older gh, or a key in `GH_TOKEN` or
-`GITHUB_TOKEN`, runs as its active account everywhere, as with one account.
+and other hosts sign in as before. A repo's first look fetches before the account is chosen; when that fetch fails, spacr shows
+nothing until the pull requests are read, then fetches again as the account and shows only how that went; if reading them fails,
+that failure shows instead. Choosing an account needs gh 2.81 or later; an older gh, or a key in `GH_TOKEN` or `GITHUB_TOKEN`,
+runs as its active account everywhere, as with one account.
 
 Pull requests are off, with the reason and the fix, when:
 

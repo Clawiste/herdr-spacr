@@ -14,6 +14,7 @@ import { loadPulls } from "../../mods/spacr/flows/pulls.js";
 import { readRemoveChecks, removeSpace } from "../../mods/spacr/flows/remove.js";
 import { findRepos, repoOfFolder } from "../../mods/spacr/flows/repos.js";
 import { worktrunkEngine } from "../../mods/spacr/flows/worktrunk-engine.js";
+import { INITIAL_STATE, reduce } from "../../mods/spacr/state/reducer.js";
 import { FakeHost } from "../support/fake-host.js";
 import { STAND_IN_GH, checkRun, writeGhAnswers } from "../support/gh.js";
 
@@ -934,9 +935,10 @@ describe.each(ENGINES)("pull requests with the $name engine", ({ name, engine, c
   /**
    * What gh answers with several accounts of github.com: `two`, lee active and kim with more access; `tied`, both able to
    * read it and kim active; `gone`, kim signed out and ana with the most access; `blind`, neither able to see the repo;
-   * `tokenless`, kim's token not to be had; `old`, a gh before 2.81; `environment`, lee's token from GH_TOKEN.
+   * `hidden`, lee active and unable to see it, kim able to; `tokenless`, kim's token not to be had; `old`, a gh before 2.81;
+   * `environment`, lee's token from GH_TOKEN.
    *
-   * @type {Record<"two" | "tied" | "gone" | "blind" | "tokenless" | "old" | "environment", string>}
+   * @type {Record<"two" | "tied" | "gone" | "blind" | "hidden" | "tokenless" | "old" | "environment", string>}
    */
   let accounts;
 
@@ -1026,6 +1028,7 @@ describe.each(ENGINES)("pull requests with the $name engine", ({ name, engine, c
       tied: join(top, "gh-tied"),
       gone: join(top, "gh-gone"),
       blind: join(top, "gh-blind"),
+      hidden: join(top, "gh-hidden"),
       tokenless: join(top, "gh-tokenless"),
       old: join(top, "gh-old"),
       environment: join(top, "gh-environment"),
@@ -1042,6 +1045,7 @@ describe.each(ENGINES)("pull requests with the $name engine", ({ name, engine, c
       permissions: { lee: "READ", ana: "WRITE" },
     });
     writeGhAnswers(accounts.blind, two);
+    writeGhAnswers(accounts.hidden, { ...two, permissions: { kim: "WRITE" } });
     writeGhAnswers(accounts.tokenless, { ...two, permissions: { lee: "READ", kim: "WRITE" }, tokenless: ["kim"] });
     writeGhAnswers(accounts.old, { ...two, permissions: { lee: "READ", kim: "WRITE" }, old: true });
     writeGhAnswers(accounts.environment, {
@@ -1583,6 +1587,89 @@ describe.each(ENGINES)("pull requests with the $name engine", ({ name, engine, c
       expect(lines).toContain("git fetch --all --prune");
       expect(lines.filter((line) => line.includes("fetch")).every((line) => line.startsWith("git fetch"))).toBe(true);
       expect(lines.some((line) => line.startsWith("as kim: gh pr view 6 "))).toBe(true);
+    });
+
+    test("on a first open, a fetch refused to the active account is not shown, and is made again as the pull requests' one", async () => {
+      const top = join(root, name, "first-open");
+      await mkdir(top, { recursive: true });
+      const github = join(top, "github");
+      await writeFile(
+        github,
+        [
+          "#!/bin/sh",
+          "# Serves acme/app as GitHub does a private repo: only to the token git's own sign-in gives for kim.",
+          "token=$(printf 'protocol=https\\nhost=github.com\\n\\n' | git credential fill 2>/dev/null | sed -n 's/^password=//p')",
+          'if [ "$token" != stand-in-token-for-kim ]; then',
+          "  printf \"remote: Repository not found.\\nfatal: repository 'https://github.com/acme/app.git/' not found\\n\" >&2",
+          "  exit 128",
+          "fi",
+          'exec git "$1" "$2"',
+          "",
+        ].join("\n"),
+      );
+      await chmod(github, 0o755);
+      const folder = join(top, "app");
+      await git(top, "clone", "--quiet", join(hub, "acme", "app.git"), folder);
+      await git(folder, "remote", "set-url", "origin", "https://github.com/acme/app.git");
+      await git(folder, "config", `url.ext::${github} %s ${hub}/.insteadOf`, "https://github.com/");
+      const app = onGitHub(
+        {},
+        { ...ISOLATED, GIT_ALLOW_PROTOCOL: "file:ext", GIT_ASKPASS: "", GIT_TERMINAL_PROMPT: "0", SPACR_GH_FIXTURES: accounts.hidden },
+      );
+      const host = app.flowHost();
+      /**
+       * @param {import("../../mods/spacr/state/reducer.js").State} state
+       * @param {import("../../mods/spacr/state/reducer.js").Answer} answer
+       */
+      const answered = (state, answer) => reduce(state, { kind: "answer", generation: state.generation, answer }, app.live, Date.now());
+      /**
+       * @param {import("../../mods/spacr/state/reducer.js").Effect[]} effects
+       * @returns {Promise<import("../../mods/spacr/state/reducer.js").Answer>}  What the fetch among them comes to, as main.js sends it.
+       */
+      const fetchOf = async (effects) => {
+        const effect = effects.find((each) => each.kind === "fetch");
+        if (effect?.kind !== "fetch") {
+          throw new Error("Nothing was fetched.");
+        }
+        const fetched = await fetchRemotes(host, effect.repo, effect.account);
+        return fetched.ok ? { kind: "fetched" } : { kind: "fetch-failed", failure: fetched.error };
+      };
+
+      const { config } = parseConfig(null);
+      const read = answered(INITIAL_STATE, {
+        kind: "read",
+        repo: await ghRepo(app, null, folder),
+        folder,
+        config,
+        problems: [],
+        repoFile: null,
+      });
+      const pulls = read.effects.find((effect) => effect.kind === "pulls");
+      if (pulls?.kind !== "pulls") {
+        throw new Error("The pull requests were not asked for.");
+      }
+      expect(pulls.remembered).toBeNull();
+      const first = await fetchOf(read.effects);
+      expect(first).toMatchObject({
+        kind: "fetch-failed",
+        failure: { invocation: { program: "git", args: ["fetch", "--all", "--prune"] } },
+      });
+      expect(JSON.stringify(first)).toContain("Repository not found");
+      const failed = answered(read.state, first);
+      expect(failed.state.banner).toBeNull();
+      expect(reduce(failed.state, { kind: "banner-details" }, app.live, Date.now()).state.sheet).toBeNull();
+
+      const listed = await loadPulls(host, pulls.github, pulls.machine, pulls.limit, pulls.remembered);
+      if (!listed.ok) {
+        throw new Error("The pull requests could not be read.");
+      }
+      expect(listed.value).toMatchObject({ status: "on", via: null, account: "kim" });
+      const chosen = answered(failed.state, { kind: "pulls", pulls: listed.value });
+      expect(chosen.state).toMatchObject({ banner: null, fetching: true, fetchedAs: "kim" });
+      const again = await fetchOf(chosen.effects);
+      expect(again).toEqual({ kind: "fetched" });
+      expect(ran(app).at(-1)).toBe("as kim: git fetch --all --prune");
+      expect(answered(chosen.state, again).state).toMatchObject({ banner: null, sheet: null });
     });
 
     test("git asks gh for the account's token alone: the person's own helper neither answers for github.com nor stores the token", async () => {

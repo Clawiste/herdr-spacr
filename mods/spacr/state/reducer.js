@@ -1,4 +1,4 @@
-import { fetchAccount } from "../core/github.js";
+import { fetchAccount, isGitHubHttps } from "../core/github.js";
 import { baseView, defaultScope, highlightedChild, homeView, layoutsView, moveHighlight, nameCheck, primaryAction } from "../core/home.js";
 import { DIALOG_ONLY } from "../core/keys.js";
 import { spaceValues } from "../core/layout-plan.js";
@@ -189,6 +189,8 @@ const MOVES = ["up", "down", "page_up", "page_down", "first", "last", "section_n
  * @property {boolean} fetching
  * @property {number | null} fetchedAt
  * @property {string | null} fetchedAs  The account the last background fetch signed in to GitHub as; null for as git would.
+ * @property {import("../flows/host.js").Failure | null} fetchFailure  The last background fetch's failure, kept off the banner while
+ *   the pull requests may still bring an account to fetch again as.
  * @property {number} now
  * @property {import("../core/home.js").Foldable[]} folded  The Home sections the person folded away.
  * @property {string | null} hovered  The key of the row under the pointer.
@@ -317,6 +319,7 @@ export const INITIAL_STATE = {
   fetching: false,
   fetchedAt: null,
   fetchedAs: null,
+  fetchFailure: null,
   now: 0,
   folded: [],
   hovered: null,
@@ -424,20 +427,30 @@ function readPullsIfDue(state, now) {
 }
 
 /**
- * @param {State} state  After its last background fetch failed, or after the pull requests were read.
- * @returns {Outcome}  With the repo fetched again when that fetch failed and the pull requests have since brought an
- *   account it did not sign in as.
+ * @param {State} state  After its last background fetch failed, after the pull requests were read, or as time passes.
+ * @returns {Outcome}  The failed fetch is made again once no work is under way, when a remote is written as an https address on
+ *   github.com and the pull requests brought an account it did not sign in as that git on the repo's machine can sign in as.
+ *   A failure kept off the banner stops being kept once the fetch signed in as an account already, no such remote exists, or the
+ *   pull requests brought no such account and are no longer being read; it then goes on the banner, unless one is up already.
  */
 function fetchAgain(state) {
-  const { banner } = state;
-  if (!canChange(state) || state.fetching || state.progress !== null || banner?.kind !== "background" || banner.step !== "fetch") {
+  const { banner, fetchFailure: held, source } = state;
+  if (state.fetching || source.status !== "ready") {
     return { state, effects: [] };
   }
-  const { repo } = state.source;
+  const { repo } = source;
   const account = fetchAccount(state.pulls, repo.machine);
-  return account === null || account === state.fetchedAs
-    ? { state, effects: [] }
-    : { state: { ...state, fetching: true, fetchedAs: account }, effects: [{ kind: "fetch", repo, account }] };
+  const signsIn = Object.values(repo.github?.remotes ?? {}).some((address) => isGitHubHttps(address));
+  const again = signsIn && account !== null && account !== state.fetchedAs;
+  const failed = held !== null || (banner?.kind === "background" && banner.step === "fetch");
+  /** @type {State} */
+  const shown =
+    held === null || (signsIn && state.fetchedAs === null && (again || state.pullsReading))
+      ? state
+      : { ...state, fetchFailure: null, banner: banner ?? { kind: "background", step: "fetch", failure: held } };
+  return failed && again && canChange(shown) && shown.progress === null
+    ? { state: { ...shown, fetchFailure: null, fetching: true, fetchedAs: account }, effects: [{ kind: "fetch", repo, account }] }
+    : { state: shown, effects: [] };
 }
 
 /**
@@ -1787,22 +1800,36 @@ function apply(state, message, live, now) {
     }
     case "fetched":
       return read(
-        { ...state, fetching: false, fetchedAt: now, banner: state.banner?.kind === "background" ? null : state.banner },
+        {
+          ...state,
+          fetching: false,
+          fetchedAt: now,
+          fetchFailure: null,
+          banner: state.banner?.kind === "background" ? null : state.banner,
+        },
         live,
         now,
       );
     case "fetch-failed": {
+      const banner = machineBanner(message.failure);
       const pulls = readPullsIfDue(
         {
           ...state,
           fetching: false,
           fetchedAt: now,
-          banner: machineBanner(message.failure) ?? { kind: "background", step: "fetch", failure: message.failure },
+          ...(banner === null ? { fetchFailure: message.failure } : { fetchFailure: null, banner }),
         },
         now,
       );
       const again = fetchAgain(pulls.state);
-      return { state: again.state, effects: [...pulls.effects, ...again.effects] };
+      const waiting = again.state.fetchFailure !== null || again.state.fetching;
+      return {
+        state:
+          banner === null && !waiting
+            ? { ...again.state, banner: { kind: "background", step: "fetch", failure: message.failure } }
+            : again.state,
+        effects: [...pulls.effects, ...again.effects],
+      };
     }
     case "pulls": {
       const pulls = { ...message.pulls, readAt: now };
@@ -1827,16 +1854,17 @@ function apply(state, message, live, now) {
       const again = fetchAgain(next);
       return { state: again.state, effects: [...saving(next), ...revealingHome(next, live), ...again.effects] };
     }
-    case "pulls-failed":
+    case "pulls-failed": {
+      const again = fetchAgain({ ...state, pullsReading: false });
       return {
         state: {
-          ...state,
-          pullsReading: false,
+          ...again.state,
           accountDropped: state.accountDropped || failedAsAccount(message.failure),
           banner: machineBanner(message.failure) ?? { kind: "background", step: "pulls", failure: message.failure },
         },
-        effects: [],
+        effects: again.effects,
       };
+    }
     case "background-failed":
       return {
         state: {
@@ -2071,12 +2099,14 @@ function apply(state, message, live, now) {
       }
       const pulls = readPullsIfDue(state, now);
       const account = state.source.status === "ready" ? fetchAccount(state.pulls, state.source.repo.machine) : null;
-      return fetchDue(pulls.state, now) && state.source.status === "ready"
-        ? {
-            state: { ...pulls.state, fetching: true, fetchedAs: account },
-            effects: [...pulls.effects, { kind: "fetch", repo: state.source.repo, account }],
-          }
-        : pulls;
+      if (fetchDue(pulls.state, now) && state.source.status === "ready") {
+        return {
+          state: { ...pulls.state, fetching: true, fetchedAs: account },
+          effects: [...pulls.effects, { kind: "fetch", repo: state.source.repo, account }],
+        };
+      }
+      const again = fetchAgain(pulls.state);
+      return { state: again.state, effects: [...pulls.effects, ...again.effects] };
     }
   }
 }
@@ -2164,7 +2194,17 @@ function detailsWanted(state, live, now) {
  * @returns {Outcome}
  */
 export function reduce(state, message, live, now) {
-  const next = apply(state, message, live, now);
+  const applied = apply(state, message, live, now);
+  const { banner, sheet } = state;
+  // A failure sheet holding the banner's own failure is that banner's Details, which close when it is cleared or replaced.
+  const next =
+    banner?.kind === "background" &&
+    sheet?.kind === "failure" &&
+    sheet.failure === banner.failure &&
+    applied.state.sheet === sheet &&
+    applied.state.banner !== banner
+      ? { ...applied, state: { ...applied.state, sheet: null } }
+      : applied;
   // A tick redraws only what shows time passing: work under way, and the "saved … ago" text once a minute.
   const timed = next.state.progress !== null || next.state.reading !== null;
   const clock =
