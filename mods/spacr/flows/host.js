@@ -153,6 +153,7 @@ const SIGN_IN = ["-c", `${GITHUB_HELPER}=`, "-c", `${GITHUB_HELPER}=${ACCOUNT_HE
  * @param {FlowHost} host
  * @param {string | null} machine
  * @returns {Promise<import("../core/result.js").Result<string, Failure>>}  The person's home folder on that machine. It is asked for once per machine.
+ *   An answer that is not a full path, as when `$HOME` there is empty, fails and is asked for again next time.
  */
 export async function homeFolder(host, machine) {
   const known = homes.get(machine);
@@ -161,9 +162,21 @@ export async function homeFolder(host, machine) {
   }
   const args = ["-c", 'printf %s "$HOME"'];
   const home = succeeded({ program: "sh", args, machine }, await host.exec("sh", args, { cwd: null, machine }));
-  if (home.ok) {
-    homes.set(machine, home.value);
+  if (!home.ok) {
+    return home;
   }
+  if (!home.value.startsWith("/")) {
+    const where = machine ?? "this computer";
+    return fail({
+      kind: "setting",
+      problem:
+        home.value === ""
+          ? `${where} gives no home folder: $HOME is empty for the programs Herdr runs there`
+          : `${where} gives "${home.value}" as its home folder, which is not a full path`,
+      fix: "set HOME to the home folder's full path where herdr-core runs on that machine, then try again",
+    });
+  }
+  homes.set(machine, home.value);
   return home;
 }
 

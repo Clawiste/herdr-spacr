@@ -2257,6 +2257,31 @@ describe("opening a project's space", () => {
     });
   });
 
+  test("an empty home folder stops while planning, says how to fix it, and is asked for again next time", async () => {
+    const app = fakeApp();
+    app.live.machines = [{ name: "bare", away: false }];
+    app.machines.set("bare", { ...ownHome(), HOME: "" });
+    const bareNotes = project({ name: "Bare notes", folder: "~/notes", machine: "bare" });
+    expect(await openProject(app.flowHost(), bareNotes, null, QUIET, NEVER)).toEqual({
+      ok: false,
+      error: {
+        step: "plan",
+        done: [],
+        failure: {
+          kind: "setting",
+          problem: "bare gives no home folder: $HOME is empty for the programs Herdr runs there",
+          fix: "set HOME to the home folder's full path where herdr-core runs on that machine, then try again",
+        },
+        made: null,
+      },
+    });
+    expect(app.programs.filter(([program]) => program === "sh")).toHaveLength(1);
+    expect(app.commands).toEqual([]);
+    app.machines.set("bare", { ...ownHome(), HOME: join(root, "box-home") });
+    expect(await openProject(app.flowHost(), bareNotes, null, QUIET, NEVER)).toEqual({ ok: true, value: null });
+    expect(app.live.spaces).toMatchObject([{ machine: "bare", folder: join(root, "box-home", "notes") }]);
+  });
+
   test("a space made at home that gives no folder is still found, as it is made and when it is opened again", async () => {
     const app = fakeApp();
     app.unnamedFolder = join(root, "home");
