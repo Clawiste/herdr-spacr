@@ -3,7 +3,7 @@
 Every release of spacr, newest first. Spacr follows [semantic versioning](https://semver.org); the README's
 [Versioning](README.md#versioning) section says what counts as public.
 
-## 0.1.0 — not released yet
+## 0.1.0 — 2026-12-21
 
 The first release. Tested with Herdr app 0.1.21, herdr-core 0.1.23 and Worktrunk 0.81.0, on macOS.
 
