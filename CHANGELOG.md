@@ -1,7 +1,7 @@
 # Changelog
 
-Every release of spacr, newest first. Spacr follows [semantic versioning](https://semver.org); the README's
-[Versioning](README.md#versioning) section says what counts as public.
+Every release of spacr, newest first. Spacr follows [semantic versioning](https://semver.org); the docs'
+[Versioning](docs/versions.md#versioning) section says what counts as public.
 
 ## 0.1.0 — 2026-12-21
 
