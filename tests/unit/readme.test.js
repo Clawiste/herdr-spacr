@@ -3,14 +3,16 @@ import { PANE_KEYS, REPO_KEYS, RULE_KEYS, SECTION_KEYS, USER_KEYS, parseConfig }
 import { COMMANDS, DIALOG_ONLY } from "../../mods/spacr/core/keys.js";
 import { VARIABLES } from "../../mods/spacr/core/template.js";
 
-const README = await Bun.file(new URL("../../README.md", import.meta.url)).text();
+const ROOT = new URL("../../", import.meta.url);
+const PAGES = ["README.md", ...new Bun.Glob("docs/*.md").scanSync({ cwd: ROOT.pathname })];
+const README = (await Promise.all(PAGES.map((page) => Bun.file(new URL(page, ROOT)).text()))).join("\n");
 
 /**
  * @param {string} heading
  * @returns {string}  The README's section under the heading, up to the next one of its level.
  */
 function section(heading) {
-  const found = README.split(/^## /m).find((part) => part.startsWith(`${heading}\n`));
+  const found = README.split(/^##? /m).find((part) => part.startsWith(`${heading}\n`));
   expect(found).toBeDefined();
   return found ?? "";
 }
